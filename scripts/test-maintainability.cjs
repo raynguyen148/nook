@@ -97,8 +97,9 @@ async function main() {
     }
 
     const themeIcons = await newPage({ viewport: { width: 375, height: 812 } });
-    const iconModes = [["light", "sun"], ["coffee", "coffee"], ["forest", "forest"], ["midnight", "midnight"],
-      ["dark", "moon"], ["aurora", "aurora"], ["retro", "retro"], ["eink", "eink"], ["auto", "auto"]];
+    const iconModes = [["light", "sun"], ["eink", "eink"], ["coffee", "coffee"], ["study", "study"],
+      ["forest", "forest"], ["retro", "retro"], ["dark", "moon"], ["midnight", "midnight"],
+      ["aurora", "aurora"], ["auto", "auto"]];
     async function assertThemeIcon(mode, icon) {
       await themeIcons.waitForFunction(({ mode, icon }) => {
         const visible = (id) => [...document.querySelectorAll(`${id} .theme-toggle__icon`)]
@@ -107,8 +108,10 @@ async function main() {
         return document.documentElement.dataset.themeMode === mode && desktop.length === 1 && mobile.length === 1 &&
           desktop[0].classList.contains(`theme-toggle__icon--${icon}`) && mobile[0].className === desktop[0].className;
       }, { mode, icon });
-      assert.equal(await themeIcons.locator("#mobile-theme-btn").getAttribute("aria-label"),
-        await themeIcons.locator("#theme-toggle").getAttribute("aria-label"));
+      const label = await themeIcons.locator(`#theme-select option[value="${mode}"]`).textContent();
+      const name = mode === "auto" ? "Auto" : label;
+      assert.match(await themeIcons.locator("#mobile-theme-btn").getAttribute("aria-label"), new RegExp(`(?:Current theme: |Theme: )${name}`));
+      assert.match(await themeIcons.locator("#theme-toggle").getAttribute("aria-label"), new RegExp(`^Theme: ${name}.*Choose a theme\\.$`));
     }
     for (const [mode, icon] of iconModes) {
       await assertThemeIcon(mode, icon);
@@ -116,8 +119,9 @@ async function main() {
     }
     await assertThemeIcon("light", "sun");
     await themeIcons.locator("#mobile-theme-btn").click();
+    await themeIcons.waitForFunction(() => localStorage.getItem("nook:theme") === "eink");
     await themeIcons.reload(); await ready(themeIcons);
-    await assertThemeIcon("coffee", "coffee");
+    await assertThemeIcon("eink", "eink");
     await themeIcons.evaluate(() => localStorage.setItem("nook:theme", "auto"));
     await themeIcons.reload(); await ready(themeIcons);
     await assertThemeIcon("auto", "auto");
@@ -129,9 +133,10 @@ async function main() {
     await assertThemeIcon("auto", "auto");
     await themeIcons.setViewportSize({ width: 1280, height: 900 });
     await themeIcons.locator("#theme-toggle").click();
+    await themeIcons.locator('#theme-menu [data-theme-option="light"]').click();
     await themeIcons.setViewportSize({ width: 375, height: 812 });
     await assertThemeIcon("light", "sun");
-    passed.push("Mobile and desktop share theme icons through all eight modes, reload, system Auto changes and resize");
+    passed.push("Mobile and desktop share theme icons through all modes, reload, system Auto changes and resize");
     await themeIcons.context().close();
 
     const commands = await newPage();
@@ -344,7 +349,7 @@ async function main() {
     passed.push("More menu remains clickable in the last row of long desktop and mobile catalogues");
     await desktop.context().close();
 
-    for (const theme of ["light", "coffee", "forest", "dark", "midnight", "aurora", "retro", "eink"]) {
+    for (const theme of ["light", "coffee", "study", "forest", "dark", "midnight", "aurora", "retro", "eink"]) {
       const page = await newPage(); await seed(page);
       await page.evaluate((theme) => localStorage.setItem("nook:theme", theme), theme);
       await page.reload(); await ready(page);

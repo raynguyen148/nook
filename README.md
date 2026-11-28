@@ -45,7 +45,7 @@ practice, and personal ideas in one calm, searchable local library.
 - Export and import a complete JSON backup, including version history. The local backup-health indicator reminds you when an export is missing or old.
 - Keep the primary editor and Side note as independent sessions with per-pane draft recovery and stale-write conflict handling.
 - Manage note types and tags from Settings → Organize Notes.
-- Choose Auto, Light, Zen, Coffee, Forest, Retro, Dark, Midnight, or Aurora theme, switch between Compact, Comfortable, and Grid layouts, or collapse the sidebar into an icon rail.
+- Choose Auto, Light, Zen, Coffee, Study, Forest, Retro, Dark, Midnight, or Aurora theme, switch between Compact, Comfortable, and Grid layouts, or collapse the sidebar into an icon rail.
 - Use the full available width for the library and its toolbar, with small edge insets even on wide screens.
 - Comfortable view expands to three columns and Grid view to five columns when the library content area is at least 1,440px wide; smaller screens retain fewer columns.
 - Recover an unfinished local editor draft after an interrupted session.
@@ -268,8 +268,11 @@ has its own autosave, recovery record, conflict state, and history action.
 
 ### Themes
 
-Nook has a light, clean interface by default. You can use the theme button (or `T`) to cycle between nine
-modes: Auto, Light, Zen, Coffee, Forest, Retro, Dark, Midnight, and Aurora. Auto matches
+Nook has a light, clean interface by default. You can use the theme button (or `T`) to cycle between ten
+modes: Auto, Light, Zen, Coffee, Study, Forest, Retro, Dark, Midnight, and Aurora. Study uses cream paper,
+mint panels, pastel icon tiles, layered edges, and outlined pill buttons inspired by AIO English.
+Its Bricolage Grotesque headings, Nunito interface, and Newsreader reading text are bundled locally
+with Vietnamese coverage. Glass keeps a mint tint in the headers. Auto matches
 your device's system color scheme preference (Light or Dark). Hover over or keyboard-focus the button to see the
 current and next theme. Auto stays selected after reload and updates when the system theme changes.
 
@@ -277,7 +280,8 @@ In Settings → Display (Appearance on mobile), **Enable glass** turns on a fixe
 theme-specific illustration and glass in the library, cards, and note detail together. With Nature Scenery, Light has
 warm stone mountain layers, Coffee soft highland slopes with a fruiting coffee branch, Forest a pine lake, Midnight
 mountains and a moon, Dark a night woodland, Aurora folded curtains of northern light over a fjord and pine shore, Retro a striped mid-century sun over moss hills and trees, and Zen a
-moonlit lake with misty ridges and bamboo. Coffee's sidebar has a steaming cup, Retro's a vintage keyboard, and Zen's a brushed
+moonlit lake with misty ridges and bamboo. Study has a sunlit garden with an arch and rounded hills.
+Coffee's sidebar has a steaming cup, Retro's a vintage keyboard, and Zen's a brushed
 ensō above balanced stones. These simple silhouettes are subtle, single-tone
 backgrounds that do not take up navigation space. Auto follows
 the Light or Dark scene. The effect is off by default. Transparency ranges from

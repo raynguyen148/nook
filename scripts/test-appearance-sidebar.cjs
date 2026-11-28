@@ -44,7 +44,7 @@ async function main() {
     for (let i = 0; i < 40; i++)
       demo.data.tags.push({ ...tag, id: `tag-scroll-${i}`, name: `Example long tag ${i}`, normalizedName: `example long tag ${i}` });
     await page.evaluate(async ({ d, g }) => { await PersonalNotesStorage.importBackup(d); localStorage.setItem("nook:onboarding-dismissed", "1"); localStorage.setItem("nook:glass", g); }, { d: demo, g: glass(true, 40) });
-    for (const theme of ["light", "coffee", "forest", "midnight", "dark", "aurora", "retro", "eink"]) {
+    for (const theme of ["light", "coffee", "study", "forest", "midnight", "dark", "aurora", "retro", "eink"]) {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.evaluate(t => localStorage.setItem("nook:theme", t), theme);
       await page.reload();
@@ -117,7 +117,7 @@ async function main() {
     await page.locator("#mobile-filters-done").click();
 
     // Exercise the shared material on reading, overlays and small touch layouts.
-    for (const theme of ["light", "midnight"]) {
+    for (const theme of ["light", "midnight", "study"]) {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.evaluate(t => {
         localStorage.setItem("nook:theme", t);
@@ -141,6 +141,10 @@ async function main() {
       await page.waitForTimeout(300);
       await page.screenshot({ path: `${out}/${theme}-glass-settings.png` });
       check(`${theme}: settings is a native modal with a separate film`, await page.locator("#organize-dialog").evaluate((el, filter) => el.matches(":modal") && getComputedStyle(el, "::before").backdropFilter === filter, readingFrostFilter));
+      check(`${theme}: Settings header highlights follow the dialog's rounded corners`, await page.locator("#organize-dialog > .dialog-header").evaluate(header => {
+        const parent = getComputedStyle(header.parentElement), style = getComputedStyle(header);
+        return style.borderStartStartRadius === parent.borderStartStartRadius && style.borderStartEndRadius === parent.borderStartEndRadius;
+      }));
       await page.keyboard.press("Escape");
       check(`${theme}: settings restores keyboard focus`, await page.locator("#organize-btn").evaluate(el => el === document.activeElement));
       await page.getByRole("button", { name: /^Open note:/ }).first().click();
@@ -152,6 +156,10 @@ async function main() {
       }
       await page.locator("#note-quick-actions-btn").click();
       check(`${theme}: Quick actions opens above the glass editor`, await page.locator("#command-dialog").evaluate(el => el.matches(":modal")));
+      check(`${theme}: Quick actions header highlights follow the dialog's rounded corners`, await page.locator("#command-dialog > .dialog-header").evaluate(header => {
+        const parent = getComputedStyle(header.parentElement), style = getComputedStyle(header);
+        return style.borderStartStartRadius === parent.borderStartStartRadius && style.borderStartEndRadius === parent.borderStartEndRadius;
+      }));
       await page.keyboard.press("Escape");
       await page.locator("#close-note-dialog-btn").click();
       for (const width of [320, 375, 414, 768]) {

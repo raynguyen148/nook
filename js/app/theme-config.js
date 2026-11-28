@@ -5,11 +5,12 @@
   const storageKey = "nook:theme";
   const metadata = Object.freeze(Object.fromEntries(Object.entries({
     // Display and cycle order: Auto, then light themes from neutral to tinted,
-    // then dark themes; each group fills one row of the 3 × 3 theme menu.
+    // then dark themes. Settings and the topbar share this order.
     auto: { label: "Auto", file: "classic", color: "#9c6410" },
     light: { label: "Light", file: "classic", color: "#9c6410" },
     eink: { label: "Zen", file: "eink", color: "#f4f1ea" },
     coffee: { label: "Coffee", file: "coffee", color: "#2b1f18" },
+    study: { label: "Study", file: "study", color: "#c8e4d4" },
     forest: { label: "Forest", file: "forest", color: "#1b3326" },
     retro: { label: "Retro", file: "retro", color: "#1f5c5a" },
     dark: { label: "Dark", file: "dark", color: "#121110" },

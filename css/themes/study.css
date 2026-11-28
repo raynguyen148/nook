@@ -1,0 +1,521 @@
+/* Hallmark · macrostructure: preserved Nook workbench · genre: tactile stationery
+ * theme: Study · anchor: mint · studied: yes · DNA-source: browser capture
+ * reference: https://aioenglish.com/luyen-dich-thuat
+ * Signatures: cream paper, softly embossed edges, pastel icon tiles, mint
+ * heading panels, outlined pill actions, and translucent washi tape.
+ * Reference typefaces are bundled locally with Vietnamese coverage.
+ * pre-emit critique: P4 H4 E4 S5 R4 V4
+ */
+
+/* Reference typefaces, bundled locally under SIL OFL 1.1 (fonts/study/).
+ * Only this active theme loads them; Vietnamese ranges use the same family. */
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600 800;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(../../fonts/study/bricolage-vietnamese-normal.woff2) format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600 800;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(../../fonts/study/bricolage-latin-ext-normal.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600 800;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(../../fonts/study/bricolage-latin-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(../../fonts/study/newsreader-vietnamese-italic.woff2) format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(../../fonts/study/newsreader-latin-ext-italic.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(../../fonts/study/newsreader-latin-italic.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(../../fonts/study/newsreader-vietnamese-normal.woff2) format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(../../fonts/study/newsreader-latin-ext-normal.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Newsreader";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(../../fonts/study/newsreader-latin-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Nunito";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url(../../fonts/study/nunito-vietnamese-normal.woff2) format("woff2");
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: "Nunito";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url(../../fonts/study/nunito-latin-ext-normal.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Nunito";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url(../../fonts/study/nunito-latin-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+html[data-theme="study"] {
+  color-scheme: light;
+  --font-sans: "Nunito", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Bricolage Grotesque", "Nunito", "Geist", sans-serif;
+  --study-font-reading: "Newsreader", Georgia, "Times New Roman", serif;
+  --study-display-weight: 800;
+  --study-canvas: #f0eee5;
+  --study-paper: #fffdfa;
+  --study-panel: #f5f2e6;
+  --study-well: #eeebdf;
+  --study-ink: #25232b;
+  --study-text: #4e4b53;
+  --study-muted: #68636a;
+  --study-line: #d0cec2;
+  --study-line-strong: #aaa99b;
+  --study-highlight: #fffefb;
+  --study-accent: #398262;
+  --study-accent-dark: #245d45;
+  --study-mint: #c8e4d4;
+  --study-mint-strong: #9ed2b5;
+  --study-mint-wash: #e5f0e7;
+  --study-mint-edge: #9cbea7;
+  --study-peach: #f4d6bd;
+  --study-lavender: #e0d7ee;
+  --study-blue: #d1e6ef;
+  --study-yellow: #eee2b7;
+  --study-danger: #a13f37;
+  --study-danger-wash: #f8e8e1;
+  --study-danger-edge: #dbb2a5;
+  --study-warning: #805b24;
+  --study-warning-wash: #f9efd6;
+  --study-overlay: rgb(43 45 36 / 34%);
+  --study-shade: rgb(67 66 48 / 13%);
+  --study-contact: #dfdbca;
+  --study-focus: rgb(57 130 98 / 20%);
+  --study-tape: rgb(234 222 176 / 52%);
+  --study-tape-stripe: rgb(255 253 239 / 28%);
+  --study-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' opacity='.055' filter='url%28%23g%29'/%3E%3C/svg%3E");
+  --study-rim: inset 0 1px 0 var(--study-highlight), inset 1px 0 0 var(--study-highlight);
+  --study-panel-shadow: var(--study-rim), 3px 5px 0 -1px var(--study-contact), 0 7px 14px -9px var(--study-shade);
+  --study-card-shadow: 0 2px 2px var(--study-shade);
+  --study-button-shadow: 0 0 0 3px var(--study-focus), 0 4px 9px -5px var(--study-shade);
+  --control-radius: 1.25rem;
+  --surface-radius: 1.25rem;
+  --radius-lg: 1.5rem;
+  --theme-surface-page: var(--study-canvas);
+  --theme-border-strong: var(--study-line-strong);
+  --theme-danger-border: var(--study-danger-edge);
+  --primary-accent: var(--study-accent);
+  --primary-accent-hover: var(--study-accent-dark);
+  --primary-accent-text: var(--study-accent-dark);
+  --primary-accent-soft: var(--study-mint-wash);
+  --primary-accent-soft-hover: var(--study-mint);
+  --primary-accent-border: var(--study-mint-edge);
+  --primary-accent-focus: var(--study-focus);
+  --primary-accent-shadow: var(--study-focus);
+  --primary-button-text: var(--study-ink);
+  --brand-mark-start: var(--study-mint-strong);
+  --brand-mark-mid: var(--study-accent);
+  --brand-mark-end: var(--study-accent-dark);
+  --note-card-surface: var(--study-paper);
+  --note-card-hover-surface: var(--study-paper);
+  --note-card-border: var(--study-line);
+  --note-card-hover-border: var(--study-mint-edge);
+  --note-card-title: var(--study-ink);
+  --note-card-title-letter-spacing: -0.02em;
+  --note-card-preview: var(--study-text);
+  --note-card-muted: var(--study-muted);
+  --note-card-actions-border: var(--study-line);
+  --note-card-actions-surface: var(--study-panel);
+  --note-card-action: var(--study-text);
+  --note-card-action-hover: var(--study-accent-dark);
+  --note-card-action-hover-surface: var(--study-mint-wash);
+  --note-card-action-danger: var(--study-danger);
+  --note-card-action-danger-surface: var(--study-danger-wash);
+  --note-card-action-disabled: var(--study-line-strong);
+  --pinned-card-accent: var(--study-accent);
+  --pinned-card-border: var(--study-mint-edge);
+  --pinned-card-border-hover: var(--study-accent);
+  --pinned-card-surface: var(--study-paper);
+  --pinned-card-shadow: var(--study-card-shadow);
+  --pinned-marker-background: var(--study-mint);
+  --pinned-marker-border: var(--study-mint-edge);
+  --pinned-marker-color: var(--study-accent-dark);
+  --tag-chip-border: var(--study-line);
+  --tag-chip-text: var(--study-text);
+  --tag-chip-surface: var(--study-paper);
+  --picker-menu-border: var(--study-line);
+  --picker-menu-surface: var(--study-paper);
+  --picker-menu-text: var(--study-ink);
+  --picker-menu-shadow: var(--shadow-lg);
+  --tag-menu-border: var(--study-line);
+  --tag-menu-surface: var(--study-paper);
+  --tag-menu-shadow: var(--shadow-lg);
+  --theme-picker-menu-shadow: var(--shadow-lg);
+  --management-search-resting-border: var(--study-line);
+  --management-search-resting-shadow: inset 0 1px 2px var(--study-shade);
+  --management-row-input-resting-border: var(--study-line);
+  --management-row-input-resting-shadow: none;
+  --form-control-resting-background: var(--study-paper);
+  --note-title-resting-border: transparent;
+  --focus-color: var(--study-accent-dark);
+  --focus-radius: var(--control-radius);
+  --shadow-xs: var(--study-card-shadow);
+  --shadow-sm: var(--study-rim), 0 2px 4px var(--study-shade);
+  --shadow-md: var(--study-panel-shadow);
+  --shadow-lg: var(--study-rim), 0 12px 30px -14px var(--study-shade), 0 3px 6px var(--study-shade);
+  --split-highlight-source: rgb(158 210 181 / 38%);
+  --split-highlight-preview: rgb(158 210 181 / 24%);
+  --split-highlight-edge: var(--study-accent);
+  --split-highlight-outline: var(--study-focus);
+  --status-success-text: var(--study-accent-dark);
+  --status-success-surface: var(--study-mint-wash);
+  --status-success-border: var(--study-mint-edge);
+  --status-warning-text: var(--study-warning);
+  --status-warning-surface: var(--study-warning-wash);
+  --status-warning-border: var(--study-yellow);
+  --status-error-text: var(--study-danger);
+  --status-error-surface: var(--study-danger-wash);
+  --status-error-border: var(--study-danger-edge);
+  --backup-good-accent: var(--study-accent-dark);
+  --backup-warning-accent: var(--study-warning);
+  --backup-never-accent: var(--study-muted);
+  --toast-surface: var(--study-paper);
+  --toast-border: var(--study-line);
+  --toast-text: var(--study-ink);
+  --toast-status-surface: var(--study-mint);
+  --toast-status-icon: var(--study-accent-dark);
+  --toast-action: var(--study-accent-dark);
+  --toast-action-hover: var(--study-ink);
+  --toast-focus: var(--study-accent-dark);
+  --toast-shadow: var(--shadow-lg);
+  --toast-error-surface: var(--study-danger-wash);
+  --toast-error-border: var(--study-danger-edge);
+  --toast-error-text: var(--study-danger);
+  --toast-error-status-surface: var(--study-paper);
+  --toast-error-status-icon: var(--study-danger);
+  --toast-error-action: var(--study-danger);
+  --toast-error-action-hover: var(--study-ink);
+  --toast-error-focus: var(--study-danger);
+  --mobile-sheet-backdrop: var(--study-overlay);
+  /* The optional glass artwork is mapped in the final appearance layer. */
+  --glass-sidebar-surface: var(--study-panel);
+  --glass-library-surface: var(--study-panel);
+  --glass-detail-surface: var(--study-paper);
+  --glass-card-hover-surface: var(--study-paper);
+  --glass-orb-a: var(--study-mint);
+  --glass-orb-b: var(--study-yellow);
+  --glass-orb-c: var(--study-lavender);
+  --nature-ink: var(--study-accent);
+  --nature-strength: 0.55;
+  --nature-scenic-strength: 0.22;
+  --interaction-duration: 160ms;
+  --interaction-easing: var(--motion-ease-out);
+  accent-color: var(--study-accent);
+  background: var(--study-canvas);
+  color: var(--study-ink);
+}
+
+html[data-theme="study"] body {
+  color: var(--study-ink);
+  background: var(--study-grain), var(--study-canvas);
+  font-family: var(--font-sans);
+}
+
+html[data-theme="study"] ::selection { color: var(--study-ink); background: var(--study-mint); }
+html[data-theme="study"] * { scrollbar-color: var(--study-line-strong) transparent; }
+html[data-theme="study"] :is(input, textarea) { caret-color: var(--study-accent); }
+html[data-theme="study"] :is(input, textarea)::placeholder { color: var(--study-muted); }
+html[data-theme="study"] .dialog-header {
+  --glass-header-wash: color-mix(in srgb, var(--study-mint) 72%, transparent);
+}
+
+/* Broad paper panels have the reference's light upper edge and lower sheet. */
+html[data-theme="study"] :is(.sidebar, .notes-panel) {
+  border-color: var(--study-line);
+  background: var(--study-grain), var(--study-panel);
+  box-shadow: var(--study-panel-shadow);
+}
+
+html[data-theme="study"] .sidebar { border-radius: var(--radius-lg); }
+html[data-theme="study"] :where(.brand strong, .topbar h1, #notes-heading, .dialog-header h2, .empty-state h3, .quick-view-document-header h1) {
+  color: var(--study-ink);
+  font-family: var(--font-display);
+  font-weight: var(--study-display-weight);
+  font-style: normal;
+  letter-spacing: -0.03em;
+}
+
+html[data-theme="study"] .notes-panel:not(.is-trash-view) #notes-heading { color: var(--study-ink); }
+html[data-theme="study"] :where(.brand small, .subtitle, .filter-heading, .filter-section-title h2, .filter-help, .results-meta, .eyebrow) { color: var(--study-muted); }
+html[data-theme="study"] .space-navigation { border-color: var(--study-line); }
+html[data-theme="study"] :where(.space-link, .sidebar-filter) {
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  color: var(--study-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+html[data-theme="study"] :where(.space-link, .sidebar-filter):hover {
+  border-color: var(--study-line);
+  color: var(--study-ink);
+  background: var(--study-paper);
+}
+
+html[data-theme="study"] :where(.space-link, .sidebar-filter).is-active {
+  border-color: var(--study-accent);
+  color: var(--study-ink);
+  background: var(--study-mint-strong);
+  box-shadow: var(--study-rim), 0 0 0 3px var(--study-focus);
+}
+
+/* Existing thin-stroke SVGs sit on small pastel stationery tiles. */
+html[data-theme="study"] .sidebar-filter__icon {
+  box-sizing: content-box;
+  flex: none;
+  padding: var(--space-1-5);
+  border: 1px solid var(--study-line);
+  border-radius: var(--radius-sm);
+  color: var(--study-accent-dark);
+  background: var(--study-yellow);
+  box-shadow: var(--study-rim), 0 1px 1px var(--study-shade);
+}
+
+html[data-theme="study"] .space-link:nth-child(2) .sidebar-filter__icon { background: var(--study-blue); }
+html[data-theme="study"] .sidebar-filter:nth-child(2n) .sidebar-filter__icon { background: var(--study-lavender); }
+html[data-theme="study"] .sidebar-filter:nth-child(3n) .sidebar-filter__icon { background: var(--study-peach); }
+html[data-theme="study"] :is(.space-link, .sidebar-filter).is-active .sidebar-filter__icon { background: var(--study-paper); }
+html[data-theme="study"] .sidebar-filter--type.is-active {
+  border-color: var(--filter-type-border, var(--study-accent));
+  color: var(--filter-type-text, var(--study-ink));
+  background: var(--filter-type-background, var(--study-mint));
+  box-shadow: var(--study-rim);
+}
+html[data-theme="study"] .space-link--trash.is-active {
+  border-color: var(--study-danger-edge);
+  color: var(--study-danger);
+  background: var(--study-danger-wash);
+  box-shadow: var(--study-rim);
+}
+html[data-theme="study"] .filter-count { color: inherit; font-variant-numeric: tabular-nums; }
+html[data-theme="study"] .storage-status {
+  border-color: var(--backup-health-border, var(--study-line));
+  color: var(--backup-health-text, var(--study-text));
+  background: var(--backup-health-surface, var(--study-paper));
+  box-shadow: var(--study-rim);
+}
+
+/* A mint title panel gives the library the same strong, friendly entry point. */
+html[data-theme="study"] .workspace > .topbar {
+  border: 1px solid var(--study-mint-edge);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  background: var(--study-grain), var(--study-mint);
+  box-shadow: var(--study-rim), 2px 4px 0 -1px var(--study-mint-edge);
+}
+
+html[data-theme="study"] .topbar h1 { font-size: clamp(1.5rem, 2.3vw, 2rem); }
+html[data-theme="study"] .topbar :is(.eyebrow, .subtitle) { color: var(--study-accent-dark); }
+html[data-theme="study"] .topbar-preferences { border-color: var(--study-mint-edge); background: var(--study-mint-wash); }
+html[data-theme="study"] .notes-panel__heading { position: relative; border-color: var(--study-line); }
+html[data-theme="study"] .notes-panel__heading::before {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--space-6));
+  left: var(--space-4);
+  width: 4.5rem;
+  height: 1rem;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 5px, var(--study-tape-stripe) 5px 7px), var(--study-tape);
+  transform: rotate(-2deg);
+}
+
+/* Outlined capsule actions echo the green double edge on AIO's start buttons. */
+html[data-theme="study"] :where(.button, .pagination-button, .theme-picker__trigger) {
+  border-radius: var(--radius-pill);
+  font-weight: var(--font-weight-bold);
+}
+html[data-theme="study"] .button-primary {
+  border: 2px solid var(--study-accent);
+  color: var(--study-ink);
+  background: var(--study-paper);
+  box-shadow: var(--study-button-shadow);
+}
+html[data-theme="study"] .button-primary:hover:not(:disabled) {
+  border-color: var(--study-accent-dark);
+  color: var(--study-accent-dark);
+  background: var(--study-mint-wash);
+}
+html[data-theme="study"] .button-primary:active:not(:disabled) { background: var(--study-mint); box-shadow: var(--study-rim); }
+html[data-theme="study"] :where(.button-secondary, .icon-button, .sidebar-toggle-btn, .quick-view-header-toggle, .pagination-button) {
+  border-color: var(--study-line);
+  color: var(--study-text);
+  background: var(--study-paper);
+}
+html[data-theme="study"] :where(.button-secondary, .icon-button, .sidebar-toggle-btn, .quick-view-header-toggle, .pagination-button):hover:not(:disabled) {
+  border-color: var(--study-mint-edge);
+  color: var(--study-accent-dark);
+  background: var(--study-mint-wash);
+}
+html[data-theme="study"] .button-danger { border-color: var(--study-danger-edge); color: var(--study-danger); background: var(--study-danger-wash); }
+html[data-theme="study"] .button-danger:hover:not(:disabled) { border-color: var(--study-danger); background: var(--study-paper); }
+html[data-theme="study"] :where(.search-field input, .sort-field__trigger, .tag-filter-option, .tag-add-button) {
+  border-color: var(--study-line);
+  color: var(--study-text);
+  background-color: var(--study-paper);
+}
+html[data-theme="study"] :where(.field, .create-row, .management-row, .management-search) :where(input, select, textarea) { border-color: var(--study-line); color: var(--study-ink); }
+html[data-theme="study"] :where(.search-shortcut, .usage-count, .management-row__default) { border-color: var(--study-line); color: var(--study-muted); background: var(--study-panel); }
+html[data-theme="study"] :where(.view-mode-control__choices, .note-editor-modes, .organize-tabs) { border-color: var(--study-line); background: var(--study-well); box-shadow: inset 0 1px 2px var(--study-shade); }
+html[data-theme="study"] :where(.view-mode-button, .note-editor-mode__button) { border-radius: var(--radius-pill); color: var(--study-text); }
+html[data-theme="study"] :is(.view-mode-button.is-active, .view-mode-button[aria-pressed="true"], .note-editor-mode__button[aria-pressed="true"], .organize-tab.is-active, .pagination-button.is-active) {
+  color: var(--study-accent-dark);
+  background: var(--study-paper);
+  box-shadow: 0 0 0 1px var(--study-mint-edge), var(--study-card-shadow);
+}
+
+html[data-theme="study"] .note-card { border-radius: var(--radius-lg); box-shadow: var(--study-card-shadow); }
+html[data-theme="study"] .note-card__title { font-family: var(--font-display); font-weight: var(--study-display-weight); }
+html[data-theme="study"] .note-card__preview { font-family: var(--study-font-reading); font-size: var(--font-size-body); }
+html[data-theme="study"] .note-card:hover { box-shadow: 0 4px 10px -4px var(--study-shade); }
+html[data-theme="study"] .note-card:hover .note-card__title { color: var(--study-accent-dark); }
+html[data-theme="study"] .pinned-tray { background: var(--study-mint-wash); box-shadow: inset 0 0 0 1px var(--study-mint-edge); }
+html[data-theme="study"] :where(.tag-chip, .selected-tag) { border-radius: var(--radius-pill); }
+html[data-theme="study"] :is(.tag-chip:hover, .tag-chip.is-selected, .selected-tag:hover) { border-color: var(--study-line-strong); color: var(--study-ink); background: var(--study-well); }
+
+/* Editors are cream stationery around a clean, untextured writing surface. */
+html[data-theme="study"] :is(.note-detail-surface, .app-dialog, .workflow-dialog) {
+  border-color: var(--study-line);
+  color: var(--study-ink);
+  background: var(--study-grain), var(--study-panel);
+  box-shadow: var(--shadow-lg);
+}
+html[data-theme="study"] :is(.app-dialog, .workflow-dialog)::backdrop { background: var(--study-overlay); }
+html[data-theme="study"] :is(.note-detail-surface .dialog-header, .note-secondary-header, .dialog-header) {
+  border-color: var(--study-mint-edge);
+  background: var(--study-grain), var(--study-mint);
+  box-shadow: var(--study-rim);
+}
+html[data-theme="study"] :where(.dialog-footer, .note-editor-footer, .note-secondary-footer, .management-create-row) { border-color: var(--study-line); background: var(--study-panel); }
+html[data-theme="study"] :where(.note-secondary-surface, .note-editor-textarea, .note-content-preview, .quick-view-content, #note-content, #secondary-note-content-editor) {
+  border-color: var(--study-line);
+  color: var(--study-text);
+  background-color: var(--study-paper);
+}
+html[data-theme="study"] :is(.note-dialog, .note-secondary-surface) .field--title input,
+html[data-theme="study"] .note-secondary-surface #secondary-note-title-input {
+  color: var(--study-ink);
+  font-family: var(--font-display);
+  font-weight: var(--study-display-weight);
+}
+html[data-theme="study"] .note-detail-surface .dialog-footer__actions .button-primary,
+html[data-theme="study"] .note-secondary-surface .dialog-footer__actions .button-primary {
+  border-radius: var(--radius-pill);
+  font-weight: var(--font-weight-bold);
+}
+html[data-theme="study"] .note-detail-surface .quick-view-content-card {
+  border: 1px solid var(--study-line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  background: var(--study-paper);
+}
+html[data-theme="study"] :is(.note-dialog #note-content, .note-dialog .note-content-preview, .note-secondary-surface #secondary-note-content-editor, .note-secondary-surface #secondary-split-preview) {
+  color: var(--study-text);
+  background: var(--study-paper);
+}
+html[data-theme="study"] :where(.note-formatting-tool__button, .tag-add-button, .note-font-size-trigger) { color: var(--study-text); }
+html[data-theme="study"] :where(.quick-view-content, .note-content-preview) { font-family: var(--study-font-reading); line-height: 1.7; }
+html[data-theme="study"] :where(.quick-view-content, .note-content-preview) :is(h1, h2, h3, h4, h5, h6) {
+  border-color: var(--study-line);
+  color: var(--study-ink);
+  font-family: var(--font-display);
+  font-style: normal;
+  font-weight: var(--study-display-weight);
+}
+html[data-theme="study"] :where(.quick-view-content, .note-content-preview) a { color: var(--study-accent-dark); text-decoration-color: var(--study-mint-edge); text-underline-offset: 0.2em; }
+html[data-theme="study"] :where(.quick-view-content, .note-content-preview) a:hover { text-decoration-color: currentColor; }
+html[data-theme="study"] :where(.quick-view-content, .note-content-preview) blockquote { border-color: var(--study-mint-edge); color: var(--study-accent-dark); background: var(--study-mint-wash); }
+html[data-theme="study"] :where(.quick-view-content, .note-content-preview) :is(pre, code:not(pre code), .markdown-code-header, .markdown-table th) { border-color: var(--study-line); background: var(--study-well); }
+html[data-theme="study"] :where(.quick-view-content, .note-content-preview) pre code { color: var(--study-ink); }
+html[data-theme="study"] :where(.quick-view-content, .note-content-preview) :is(.markdown-table-wrapper, .markdown-table td, .markdown-table th, hr) { border-color: var(--study-line); }
+html[data-theme="study"] :where(.quick-view-content, .note-content-preview) .markdown-table tbody tr:nth-child(even) { background: var(--study-panel); }
+html[data-theme="study"] :where(.markdown-code-copy-btn, .markdown-image-resize, .management-list, .management-row) { border-color: var(--study-line); }
+html[data-theme="study"] :where(.shortcut-tooltip, .note-save-shortcut__tooltip, .note-markdown-help__tooltip, .note-detail-action-tooltip__content, .note-formatting-tool__tooltip) { border-color: var(--study-line); color: var(--study-text); background: var(--study-paper); box-shadow: var(--shadow-lg); }
+html[data-theme="study"] .theme-toggle__icon--study { display: inline-flex; }
+
+/* Preserve native mobile sheets and the compact collapsed navigation rail. */
+@media (max-width: 820px) {
+  html[data-theme="study"] .workspace > .topbar { padding: var(--space-3); border-radius: var(--radius-lg); }
+  html[data-theme="study"] .mobile-library-header,
+  html[data-theme="study"] #note-dialog .dialog-header { background: var(--study-mint); }
+  html[data-theme="study"] .mobile-nav { border-color: var(--study-line); background: var(--study-panel); }
+  html[data-theme="study"] .notes-panel__heading::before { display: none; }
+}
+
+@media (forced-colors: active) {
+  html[data-theme="study"] :is(.space-link, .sidebar-filter).is-active { outline: 2px solid Highlight; }
+  html[data-theme="study"] .notes-panel__heading::before { display: none; }
+}

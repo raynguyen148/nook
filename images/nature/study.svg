@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" fill="#000">
+  <!-- Study: a sunlit garden with a rounded arch and soft paper-like hills. -->
+  <circle cx="1210" cy="220" r="106" opacity=".18"/>
+  <path d="M1040 650V318a130 130 0 0 1 260 0v332Z" opacity=".16"/>
+  <path d="M1080 650V322a90 90 0 0 1 180 0v328Z" opacity=".12"/>
+  <path d="M0 590Q240 420 510 555T1060 540T1600 510V900H0Z" opacity=".18"/>
+  <path d="M0 730Q320 540 650 680T1260 650T1600 660V900H0Z" opacity=".25"/>
+  <path d="M0 820Q380 690 710 790T1300 770T1600 740V900H0Z" opacity=".32"/>
+  <path d="M235 328q0 25 25 25-25 0-25 25 0-25-25-25 25 0 25-25ZM1390 445q0 17 17 17-17 0-17 17 0-17-17-17 17 0 17-17Z" opacity=".28"/>
+  <path d="M1430 900V690m0 80q-75-3-90-68 70 5 90 68Zm0 40q66-16 81-79-65 12-81 79ZM150 900V755m0 63q-52-3-65-49 51 2 65 49Zm0 25q48-10 62-53-46 6-62 53Z" fill="none" stroke="#000" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity=".35"/>
+</svg>

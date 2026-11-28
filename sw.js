@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_VERSION = "nook-app-400c71e184cb";
+const CACHE_VERSION = "nook-app-9ed4f26d64a0";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -30,6 +30,8 @@ const APP_ASSETS = [
   "./images/nature/eink.svg",
   "./images/nature/ambient-eink.svg",
   "./images/nature/eink-sidebar.svg",
+  "./images/nature/study.svg",
+  "./images/nature/ambient-study.svg",
   "./css/mobile.css",
   "./css/accessibility.css",
   "./css/base.css",
@@ -51,6 +53,19 @@ const APP_ASSETS = [
   "./css/view-mode-icons.css",
   "./css/themes/classic.css",
   "./css/themes/coffee.css",
+  "./css/themes/study.css",
+  "./fonts/study/bricolage-vietnamese-normal.woff2",
+  "./fonts/study/bricolage-latin-ext-normal.woff2",
+  "./fonts/study/bricolage-latin-normal.woff2",
+  "./fonts/study/newsreader-vietnamese-italic.woff2",
+  "./fonts/study/newsreader-latin-ext-italic.woff2",
+  "./fonts/study/newsreader-latin-italic.woff2",
+  "./fonts/study/newsreader-vietnamese-normal.woff2",
+  "./fonts/study/newsreader-latin-ext-normal.woff2",
+  "./fonts/study/newsreader-latin-normal.woff2",
+  "./fonts/study/nunito-vietnamese-normal.woff2",
+  "./fonts/study/nunito-latin-ext-normal.woff2",
+  "./fonts/study/nunito-latin-normal.woff2",
   "./css/themes/dark.css",
   "./css/themes/aurora.css",
   "./css/themes/forest.css",
