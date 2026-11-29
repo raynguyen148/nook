@@ -7,6 +7,8 @@ library stays on your device, with no account, cloud sync, or analytics.
 
 [Get started](#quick-start) · [User guide](docs/user-guide.md) · [Development](docs/development.md)
 
+![Nook's Light theme with a searchable library of sample notes](docs/screenshots/readme-library.jpg)
+
 ## Features
 
 - **Markdown with live preview.** Write in plain text, add local images, and
@@ -18,6 +20,28 @@ library stays on your device, with no account, cloud sync, or analytics.
 - **History and portability.** Revisit saved versions, recover interrupted
   drafts, and move your library with JSON backups or export individual notes
   as Markdown.
+
+<details>
+<summary>See the Markdown workspace</summary>
+
+Write and preview side by side in Split view, shown here in Midnight.
+
+![A sample code review checklist open in Nook's Markdown editor and live preview](docs/screenshots/readme-workspace.jpg)
+
+</details>
+
+## Themes
+
+Nine themes, plus Auto to follow your system.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/screenshots/readme-themes-mobile-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/screenshots/readme-themes-mobile.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/readme-themes-dark.png">
+  <img src="docs/screenshots/readme-themes.png" alt="Skeleton previews of Light, Zen, Coffee, Study, Forest, Retro, Dark, Midnight, and Aurora">
+</picture>
+
+Screenshots use the fictional [demo library](docs/sample-data/nook-demo-library.json).
 
 ## Quick start
 

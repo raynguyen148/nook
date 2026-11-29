@@ -9,6 +9,19 @@ contracts, and the source map.
 
 Run the commands below from the repository root.
 
+### README images
+
+Run `node scripts/capture-readme.cjs` with Node 20+ and an existing local
+Playwright installation to refresh the README images. It uses installed Chrome
+by default (`NOOK_BROWSER_CHANNEL` selects another channel) and a disposable
+browser context with the fictional demo library. `NOOK_SCREENSHOT_DIR` selects
+an alternative output directory; `NOOK_PLAYWRIGHT_MODULE` selects a local
+Playwright installation. Theme thumbnails reuse the live catalogue and Settings
+miniatures, with responsive layouts and light/dark captions for GitHub.
+Documentation images are outside the Service Worker asset cache.
+
+### Checks
+
 Agents and contributors should start with [AGENTS.md](../AGENTS.md) and the
 [agent guide](agent-guide.md) for the reading order, code ownership, coding
 conventions, UI/CSS rules, and change-validation workflow.
