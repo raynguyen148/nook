@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_VERSION = "nook-app-9ed4f26d64a0";
+const CACHE_VERSION = "nook-app-cb90c9405c6b";
 const APP_ASSETS = [
   "./",
   "./index.html",

@@ -1851,7 +1851,11 @@
         const checkbox = createElement("input");
         checkbox.type = "checkbox";
         checkbox.checked = item.checked;
-        checkbox.disabled = true;
+        // Interactive previews map each box to its source line so the app can
+        // toggle the Markdown marker; every other render scope stays read-only.
+        const interactive = Boolean(options?.interactiveTasks) && Number.isInteger(item.sourceStart);
+        checkbox.disabled = !interactive;
+        if (interactive) checkbox.dataset.markdownTaskLine = String(item.sourceStart);
         const baseTaskLabel = item.checked ? "Completed task" : "Incomplete task";
         checkbox.setAttribute("aria-label", baseTaskLabel);
         listItem.append(checkbox);
@@ -2144,5 +2148,44 @@
     return text.replace(/\s+/g, " ").trim();
   }
 
-  globalThis.NookMarkdown = Object.freeze({ renderInto, toPlainText });
+  const TASK_LIST_MARKER = /(?:[-+*]|\d{1,9}[.)])[ \t]/y;
+  const TASK_STATE_MARKER = /\[([ xX])\][ \t]/y;
+
+  // Finds the task state character on a rendered task item's source line.
+  // Blockquote and list prefixes may precede it; the line must still end its
+  // prefix with a list marker, matching how renderList() recognizes tasks.
+  function locateTaskMarker(source, line) {
+    const text = String(source ?? "");
+    if (!Number.isInteger(line) || line < 0) return null;
+    const breaks = /\r\n?|\n/g;
+    let lineStart = 0;
+    for (let index = 0; index < line; index += 1) {
+      if (!breaks.exec(text)) return null;
+      lineStart = breaks.lastIndex;
+    }
+    breaks.lastIndex = lineStart;
+    const lineEnd = breaks.exec(text)?.index ?? text.length;
+    const lineText = text.slice(lineStart, lineEnd);
+    let position = 0;
+    let afterListMarker = false;
+    while (position < lineText.length) {
+      while (lineText[position] === " " || lineText[position] === "\t") position += 1;
+      if (lineText[position] === ">") {
+        position += 1;
+        afterListMarker = false;
+        continue;
+      }
+      TASK_LIST_MARKER.lastIndex = position;
+      if (!TASK_LIST_MARKER.test(lineText)) break;
+      position = TASK_LIST_MARKER.lastIndex;
+      afterListMarker = true;
+    }
+    if (!afterListMarker) return null;
+    TASK_STATE_MARKER.lastIndex = position;
+    const state = TASK_STATE_MARKER.exec(lineText);
+    if (!state) return null;
+    return { offset: lineStart + position + 1, checked: state[1] !== " " };
+  }
+
+  globalThis.NookMarkdown = Object.freeze({ renderInto, toPlainText, locateTaskMarker });
 })();

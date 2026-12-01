@@ -4,7 +4,7 @@
   // Markdown source editing operations and formatting scroll cues.
   globalThis[Symbol.for("nook.app.modules")].register("formatting", (app) => {
 
-    const { api, elements } = app;
+    const { api, elements, library, ui } = app;
 
 
     function replaceNoteContentSelection(replacement, selectionStart, selectionEnd, nextSelectionStart, nextSelectionEnd, targetTextarea = elements.noteContent) {
@@ -232,7 +232,58 @@
       syncFormattingScrollCues();
     }
 
+    function taskCheckboxLabel(checkbox) {
+      const text = checkbox.nextElementSibling?.classList.contains("markdown-task-content")
+        ? checkbox.nextElementSibling.textContent.trim()
+        : "";
+      const base = checkbox.checked ? "Completed task" : "Incomplete task";
+      return text ? `${base}: ${text}` : base;
+    }
+
+    function previewTaskNoteId(textarea) {
+      return textarea === elements.noteContent ? elements.noteId.value : ui.secondaryNoteId;
+    }
+
+    // A preview checkbox edits only the task marker character in the pane's
+    // source textarea, then reuses that textarea's input pipeline for dirty
+    // state, preview rendering, and autosave.
+    function toggleTaskFromPreview(container, textarea, checkbox) {
+      const line = Number(checkbox.dataset.markdownTaskLine);
+      const checked = checkbox.checked;
+      const noteId = previewTaskNoteId(textarea);
+      const trashed = Boolean(noteId && library.notes.find((note) => note.id === noteId)?.deletedAt);
+      const marker = globalThis.NookMarkdown.locateTaskMarker(textarea.value, line);
+      if (textarea.disabled || textarea.readOnly || trashed || !marker || marker.checked === checked) {
+        checkbox.checked = !checked;
+        api.showToast(
+          trashed ? "Restore this note before changing its tasks." : "This task can't be changed right now.",
+          "error",
+        );
+        return;
+      }
+
+      const hadFocus = document.activeElement === checkbox;
+      const scrollTop = container.scrollTop;
+      textarea.setRangeText(checked ? "x" : " ", marker.offset, marker.offset + 1, "preserve");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+
+      // Preview mode re-renders synchronously, Split mode on the next frame,
+      // and Side note preview not at all; follow whichever box is current.
+      const syncRenderedTask = () => {
+        const current = checkbox.isConnected
+          ? checkbox
+          : container.querySelector(`input[data-markdown-task-line="${line}"]`);
+        if (!current) return;
+        current.setAttribute("aria-label", taskCheckboxLabel(current));
+        if (hadFocus && document.activeElement !== current) current.focus({ preventScroll: true });
+      };
+      if (!checkbox.isConnected) container.scrollTop = scrollTop;
+      syncRenderedTask();
+      window.requestAnimationFrame(syncRenderedTask);
+    }
+
     Object.assign(api, {
+      toggleTaskFromPreview,
       bindFormattingScrollCues,
       syncFormattingScrollCues,
       replaceNoteContentSelection,

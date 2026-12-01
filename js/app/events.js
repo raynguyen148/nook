@@ -318,6 +318,17 @@ globalThis[Symbol.for("nook.app.modules")].register("events", (app) => {
       scheduleNoteEditorHeight();
       scheduleNoteAutoSave();
     });
+    [
+      [elements.quickViewContent, elements.noteContent],
+      [elements.noteContentPreview, elements.noteContent],
+      [elements.secondaryNoteContent, elements.secondaryNoteContentEditor],
+      [elements.secondarySplitPreview, elements.secondaryNoteContentEditor],
+    ].forEach(([container, textarea]) => {
+      container?.addEventListener("change", (event) => {
+        const checkbox = event.target.closest?.("input[data-markdown-task-line]");
+        if (checkbox && textarea) api.toggleTaskFromPreview(container, textarea, checkbox);
+      });
+    });
     elements.noteContent.addEventListener("scroll", () => {
       syncNoteEditorScroll(elements.noteContent, elements.noteContentPreview);
     });

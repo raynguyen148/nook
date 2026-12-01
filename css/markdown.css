@@ -809,6 +809,16 @@
   clip-path: polygon(14% 44%, 0 62%, 40% 100%, 100% 22%, 84% 6%, 39% 66%);
 }
 
+/* Note previews map task boxes to their source, so they toggle the Markdown. */
+.quick-view-content .markdown-task-item > input:enabled {
+  cursor: pointer;
+}
+
+.quick-view-content .markdown-task-item > input:enabled:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
 @media (forced-colors: active) {
   .quick-view-content .markdown-task-item > input,
   .note-content-preview .markdown-task-item > input {

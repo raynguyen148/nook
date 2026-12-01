@@ -229,7 +229,11 @@
     }
 
     function renderMarkdown(container, source, emptyText, options) {
-      globalThis.NookMarkdown.renderInto(container, source, emptyText, { ...options, sourceMap: true });
+      globalThis.NookMarkdown.renderInto(container, source, emptyText, {
+        ...options,
+        sourceMap: true,
+        interactiveTasks: Boolean(previewTextarea(container)),
+      });
       const placeholders = [...container.querySelectorAll("[data-nook-asset-id]")];
       const previous = previews.get(container);
       const preview = { ids: new Set(placeholders.map((item) => item.dataset.nookAssetId)) };
