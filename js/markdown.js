@@ -3,7 +3,8 @@
 
   const SAFE_LINK_SCHEME = /^(?:https?:|mailto:|tel:)/i;
   const SAFE_RELATIVE_LINK = /^(?:[./#?]|$)/;
-  const ESCAPABLE_PUNCTUATION = /[\\`*_{}[\]()#+.\-!~|>]/;
+  const ESCAPABLE_PUNCTUATION = /[\\`*_{}[\]()#+.\-!~|>$]/;
+  const WORD_CHARACTER = /[\p{L}\p{N}]/u;
   const ALERT_TYPES = new Set(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]);
   const ALERT_ICON_PATHS = Object.freeze({
     note: [
@@ -116,7 +117,7 @@
   }
 
   function unescapeMarkdown(value) {
-    return value.replace(/\\([\\`*_{}[\]()#+.\-!~|>])/g, "$1");
+    return value.replace(/\\([\\`*_{}[\]()#+.\-!~|>$])/g, "$1");
   }
 
   function normalizeReferenceLabel(value) {
@@ -214,6 +215,100 @@
       index += 1;
     }
     return -1;
+  }
+
+  // Code spans close only on a backtick run of exactly the opener's length,
+  // and backslashes inside them are literal. A failed search is remembered per
+  // run length: any later opener of that length searches a suffix of it.
+  function findCodeSpanClose(source, start, runLength, misses) {
+    if (start >= (misses.get(runLength) ?? Infinity)) return -1;
+    let index = source.indexOf("`", start);
+    while (index !== -1) {
+      let end = index + 1;
+      while (source[end] === "`") end += 1;
+      if (end - index === runLength) return index;
+      index = source.indexOf("`", end);
+    }
+    misses.set(runLength, start);
+    return -1;
+  }
+
+  // Finds the first `char` delimiter run after `start` that can close
+  // emphasis of `kind` (1 = em, 2 = strong, 3 = either). Runs are matched by
+  // length, so one "*" never closes on half of a "**" run. `skippedOdd`
+  // reports an unbalanced inner run of the other size, which tells the caller
+  // to close on the end of a 3+ run ("*a **b***") rather than its start
+  // ("*a***"). Failed scans are remembered per kind, as later openers only
+  // search a suffix of the same text.
+  function findEmphasisCloser(source, start, char, kind, misses) {
+    const key = `${char}${kind}`;
+    if (start >= (misses.get(key) ?? Infinity)) return null;
+    let skipped = 0;
+    let index = start;
+    while (index < source.length) {
+      if (source[index] === "\\") {
+        index += 2;
+        continue;
+      }
+      if (source[index] !== char) {
+        index += 1;
+        continue;
+      }
+      let end = index + 1;
+      while (source[end] === char) end += 1;
+      const length = end - index;
+      const canClose = index > start &&
+        !/\s/.test(source[index - 1]) &&
+        (char !== "_" || !WORD_CHARACTER.test(source[end] || ""));
+      if (canClose && (kind === 3 || length === kind || length >= 3)) {
+        return { index, length, skippedOdd: skipped % 2 === 1 };
+      }
+      if (kind !== 3 && length < 3 && length !== kind) skipped += 1;
+      index = end;
+    }
+    misses.set(key, start);
+    return null;
+  }
+
+  function emphasisCloserPosition(closer, width) {
+    return closer.length >= 3 && closer.skippedOdd ? closer.index + closer.length - width : closer.index;
+  }
+
+  // Matches emphasis opened by a `runLength` delimiter run at `index`:
+  // "*" => em, "**" => strong, and "***" => em and strong nested in the order
+  // their closers appear. Returns null when the run has no usable closer.
+  function matchEmphasisAt(source, index, runLength, misses) {
+    const char = source[index];
+    if (runLength < 3) {
+      const closer = findEmphasisCloser(source, index + runLength, char, runLength, misses);
+      if (!closer) return null;
+      const closeAt = emphasisCloserPosition(closer, runLength);
+      return {
+        openStart: index,
+        tags: [runLength === 1 ? "em" : "strong"],
+        contentStart: index + runLength,
+        contentEnd: closeAt,
+        end: closeAt + runLength,
+      };
+    }
+    const openStart = index + runLength - 3;
+    const first = findEmphasisCloser(source, index + runLength, char, 3, misses);
+    if (!first) return null;
+    if (first.length >= 3) {
+      return { openStart, tags: ["em", "strong"], contentStart: openStart + 3, contentEnd: first.index, end: first.index + 3 };
+    }
+    // The inner pair closes first; the outer one needs its own closer later.
+    const outerWidth = first.length === 2 ? 1 : 2;
+    const outer = findEmphasisCloser(source, first.index + first.length, char, outerWidth, misses);
+    if (!outer) return null;
+    const closeAt = emphasisCloserPosition(outer, outerWidth);
+    return {
+      openStart,
+      tags: [outerWidth === 1 ? "em" : "strong"],
+      contentStart: openStart + outerWidth,
+      contentEnd: closeAt,
+      end: closeAt + outerWidth,
+    };
   }
 
   function parseLinkDestination(body) {
@@ -490,6 +585,10 @@
     let index = 0;
     let textStart = 0;
     const pairs = createInlinePairMaps(source);
+    const codeSpanMisses = new Map();
+    const emphasisMisses = new Map();
+    let mathMissFrom = Infinity;
+    let delimiterRunEnd = 0;
 
     const flushText = (end) => {
       appendDecodedText(parent, source.slice(textStart, end));
@@ -515,8 +614,7 @@
       if (character === "`") {
         let runLength = 1;
         while (source[index + runLength] === "`") runLength += 1;
-        const delimiter = "`".repeat(runLength);
-        const closingIndex = findClosingDelimiter(source, index + runLength, delimiter);
+        const closingIndex = findCodeSpanClose(source, index + runLength, runLength, codeSpanMisses);
         if (closingIndex !== -1) {
           flushText(index);
           const code = createElement("code");
@@ -526,6 +624,10 @@
           textStart = index;
           continue;
         }
+        // An unmatched backtick run is literal as a whole; a shorter run
+        // inside it must not open a code span.
+        index += runLength;
+        continue;
       }
 
       if (character === "!" && source[index + 1] === "[") {
@@ -613,8 +715,11 @@
         }
       }
 
-      if (character === "$" && source[index + 1] !== "$" && !/\s/.test(source[index + 1] || "")) {
+      if (character === "$" && source[index + 1] !== "$" && !/\s/.test(source[index + 1] || "") && index + 1 < mathMissFrom) {
+        // "\$" is escaped (handled above) and never closes math either. A
+        // failed search covers every later opener, so it is not repeated.
         const closingIndex = findClosingDelimiter(source, index + 1, "$");
+        if (closingIndex === -1) mathMissFrom = index + 1;
         if (closingIndex > index + 1 && !/\s/.test(source[closingIndex - 1] || "")) {
           flushText(index);
           const math = createElement("span", "markdown-math");
@@ -627,24 +732,41 @@
         }
       }
 
-      const formatting = [
-        ["**", "strong"],
-        ["__", "strong"],
-        ["~~", "del"],
-        ["*", "em"],
-        ["_", "em"],
-      ].find(([delimiter]) => source.startsWith(delimiter, index));
-      if (formatting) {
-        const [delimiter, tagName] = formatting;
-        const closingIndex = findClosingDelimiter(source, index + delimiter.length, delimiter);
-        const previous = source[index - 1] || "";
-        const next = source[index + delimiter.length] || "";
-        const closingNext = closingIndex === -1 ? "" : source[closingIndex + delimiter.length] || "";
-        const underscoreIsValid = delimiter !== "_" || (!/[\p{L}\p{N}]/u.test(previous) && !/[\p{L}\p{N}]/u.test(closingNext));
-        if (closingIndex > index + delimiter.length && next !== " " && underscoreIsValid) {
+      if (character === "*" || character === "_") {
+        // Positions inside one run share its end; reuse it so retrying each
+        // shorter suffix of a long unmatched run stays linear.
+        if (index >= delimiterRunEnd || source[delimiterRunEnd - 1] !== character) {
+          delimiterRunEnd = index + 1;
+          while (source[delimiterRunEnd] === character) delimiterRunEnd += 1;
+        }
+        const runEnd = delimiterRunEnd;
+        const next = source[runEnd] || "";
+        const canOpen = next && !/\s/.test(next) && (character !== "_" || !WORD_CHARACTER.test(source[index - 1] || ""));
+        const emphasis = canOpen ? matchEmphasisAt(source, index, runEnd - index, emphasisMisses) : null;
+        if (emphasis) {
+          // Extra opener characters beyond the matched pair stay literal text.
+          flushText(emphasis.openStart);
+          const outer = createElement(emphasis.tags[0]);
+          let inner = outer;
+          emphasis.tags.slice(1).forEach((tagName) => {
+            const element = createElement(tagName);
+            inner.append(element);
+            inner = element;
+          });
+          appendInline(inner, source.slice(emphasis.contentStart, emphasis.contentEnd), context, depth + 1);
+          parent.append(outer);
+          index = emphasis.end;
+          textStart = index;
+          continue;
+        }
+      }
+
+      if (character === "~" && source[index + 1] === "~") {
+        const closingIndex = findClosingDelimiter(source, index + 2, "~~");
+        if (closingIndex > index + 2 && source[index + 2] !== " ") {
           flushText(index);
-          appendNested(tagName, source.slice(index + delimiter.length, closingIndex));
-          index = closingIndex + delimiter.length;
+          appendNested("del", source.slice(index + 2, closingIndex));
+          index = closingIndex + 2;
           textStart = index;
           continue;
         }
@@ -1369,6 +1491,8 @@
     while (index < lines.length) {
       const marker = getListMarker(lines[index]);
       if (!marker || marker.indent !== first.indent || marker.ordered !== first.ordered) break;
+      // "* * *" or "- - -" is a thematic break, which takes precedence.
+      if (index !== startIndex && isThematicBreak(lines[index])) break;
       const itemStartIndex = index;
       const itemLines = [marker.content];
       const itemSourceLineNumbers = [sourceLineAt(lines, index, context)];
@@ -1376,29 +1500,61 @@
       if (task) itemLines[0] = task[2];
       index += 1;
       let sawBlank = false;
+      // Tracks whether the item's last line can take a lazy continuation:
+      // only an open paragraph can, never a fence, heading, or rule.
+      let openFence = null;
+      let paragraphOpen = false;
+      const trackItemLine = (value) => {
+        if (openFence) {
+          if (isFenceClose(value, openFence)) openFence = null;
+          paragraphOpen = false;
+          return;
+        }
+        openFence = parseFenceOpener(value);
+        paragraphOpen = Boolean(value.trim()) && !openFence && !isAtxHeading(value) && !isThematicBreak(value) && !/^\s*\$\$\s*$/.test(value);
+      };
+      trackItemLine(itemLines[0]);
 
       while (index < lines.length) {
-        const nextMarker = getListMarker(lines[index]);
+        const line = lines[index];
+        const nextMarker = getListMarker(line);
         // A marker at the list's own indent (or shallower) always ends the
         // item. A different list type at the same indent starts a new list.
         if (nextMarker && nextMarker.indent <= first.indent) break;
-        if (!lines[index].trim()) {
+        if (!line.trim()) {
           itemLines.push("");
           itemSourceLineNumbers.push(sourceLineAt(lines, index, context));
           sawBlank = true;
+          paragraphOpen = false;
           index += 1;
           continue;
         }
-        const indent = countIndent(lines[index]);
+        const indent = countIndent(line);
         // Continuation blocks belong to the item's content column, including
         // deeper-indented code. Marker widths differ for bullets and 10., etc.
         if (sawBlank && indent < marker.contentIndent) break;
+        // Below the content column a line may only continue an open paragraph
+        // lazily (or nest a deeper marker); block starts end the list.
+        if (
+          indent < marker.contentIndent &&
+          !(nextMarker && nextMarker.indent > first.indent) &&
+          (openFence ||
+            !paragraphOpen ||
+            isThematicBreak(line) ||
+            isAtxHeading(line) ||
+            parseFenceOpener(line) ||
+            isDetailsStart(line) ||
+            /^\s{0,3}>/.test(line))
+        ) {
+          break;
+        }
         if (indent > first.indent) {
           const strip = Math.min(indent, marker.contentIndent);
           itemLines.push(lines[index].slice(strip));
         } else {
           itemLines.push(lines[index].trim());
         }
+        trackItemLine(itemLines.at(-1));
         itemSourceLineNumbers.push(sourceLineAt(lines, index, context));
         index += 1;
       }
@@ -1518,17 +1674,17 @@
       result.push(line);
       sourceLineNumbers.push(sourceLine);
     };
-    let fenceMarker = "";
+    let openFence = null;
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index];
-      const fence = line.match(/^\s*(`{3,}|~{3,})\s*/);
-      if (fenceMarker) {
-        if (line.match(new RegExp(`^\\s*${fenceMarker[0]}{${fenceMarker.length},}\\s*$`))) fenceMarker = "";
+      if (openFence) {
+        if (isFenceClose(line, openFence)) openFence = null;
         keepLine(line, index);
         continue;
       }
+      const fence = parseFenceOpener(line);
       if (fence) {
-        fenceMarker = fence[1];
+        openFence = fence;
         keepLine(line, index);
         continue;
       }
@@ -1569,6 +1725,22 @@
     return withSourceLineNumbers(result, sourceLineNumbers);
   }
 
+  // CommonMark fences: a backtick info string may not contain backticks (so
+  // "```js```" stays an inline code span); a tilde info string may contain
+  // anything. The language is the first word of the info string.
+  function parseFenceOpener(line) {
+    const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!match) return null;
+    const info = match[2].trim();
+    if (match[1][0] === "`" && info.includes("`")) return null;
+    return { marker: match[1][0], length: match[1].length, info, language: info.split(/\s+/)[0] };
+  }
+
+  function isFenceClose(line, fence) {
+    const match = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
+    return Boolean(match && match[1][0] === fence.marker && match[1].length >= fence.length);
+  }
+
   function isThematicBreak(line) {
     return /^\s{0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/.test(line);
   }
@@ -1578,7 +1750,11 @@
   }
 
   function isSetextHeading(lines, index) {
-    return Boolean(lines[index]?.trim() && lines[index + 1] && /^\s{0,3}(?:=+|-+)\s*$/.test(lines[index + 1]));
+    const line = lines[index];
+    if (!line?.trim() || !lines[index + 1] || !/^\s{0,3}(?:=+|-+)\s*$/.test(lines[index + 1])) return false;
+    // Only a paragraph line can be underlined; list items, quotes and rules
+    // keep their own block and the underline becomes a separate block.
+    return !getListMarker(line) && !/^\s{0,3}>/.test(line) && !isThematicBreak(line);
   }
 
   function isDetailsStart(line) {
@@ -1588,7 +1764,7 @@
   function isBlockStart(lines, index) {
     const line = lines[index] || "";
     return Boolean(
-      /^\s*(`{3,}|~{3,})/.test(line) ||
+      parseFenceOpener(line) ||
         isDetailsStart(line) ||
         isAtxHeading(line) ||
         isThematicBreak(line) ||
@@ -1615,18 +1791,16 @@
       }
       const blockStart = index;
 
-      const fence = line.match(/^\s*(`{3,}|~{3,})\s*([^ ]*)\s*$/);
+      const fence = parseFenceOpener(line);
       if (fence) {
-        const marker = fence[1][0];
-        const markerLength = fence[1].length;
         const codeLines = [];
         index += 1;
-        while (index < lines.length && !new RegExp(`^\\s*${marker}{${markerLength},}\\s*$`).test(lines[index])) {
+        while (index < lines.length && !isFenceClose(lines[index], fence)) {
           codeLines.push(lines[index]);
           index += 1;
         }
         if (index < lines.length) index += 1;
-        pushBlock({ type: "code", language: fence[2], lines: codeLines }, blockStart, index);
+        pushBlock({ type: "code", language: fence.language, lines: codeLines }, blockStart, index);
         continue;
       }
 
@@ -1716,7 +1890,7 @@
             quoteLines.length > 0 &&
             quoteLines[quoteLines.length - 1].trim() &&
             !/^\s{0,3}#{1,6}\s/.test(currentLine) &&
-            !/^\s{0,3}(?:`{3,}|~{3,})/.test(currentLine) &&
+            !parseFenceOpener(currentLine) &&
             !isThematicBreak(currentLine) &&
             !getListMarker(currentLine)
           ) {
@@ -2032,13 +2206,18 @@
   function joinSoftWrappedLines(source) {
     const lines = source.replace(/\r\n?/g, "\n").split("\n");
     const output = [];
-    let inFence = false;
+    let openFence = null;
     let joinable = false;
     lines.forEach((line) => {
-      const isFence = /^\s*(?:```|~~~)/.test(line);
-      if (inFence || isFence) {
+      if (openFence) {
         output.push(line);
-        if (isFence) inFence = !inFence;
+        if (isFenceClose(line, openFence)) openFence = null;
+        joinable = false;
+        return;
+      }
+      openFence = parseFenceOpener(line);
+      if (openFence) {
+        output.push(line);
         joinable = false;
         return;
       }

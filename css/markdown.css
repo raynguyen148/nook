@@ -836,11 +836,12 @@
 
 
 
-.quick-view-content .markdown-task-item > ul,
-.quick-view-content .markdown-task-item > ol,
-.note-content-preview .markdown-task-item > ul,
-.note-content-preview .markdown-task-item > ol {
+/* Child blocks (nested lists, quotes, code, tables) start on their own row
+   below the checkbox line instead of sitting beside it. */
+.quick-view-content .markdown-task-item > :not(input, .markdown-task-content),
+.note-content-preview .markdown-task-item > :not(input, .markdown-task-content) {
   flex-basis: 100%;
+  min-width: 0;
   margin-left: 1.3rem;
 }
 
