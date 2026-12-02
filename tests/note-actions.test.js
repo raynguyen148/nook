@@ -76,7 +76,13 @@ test("moving the open note confirms only when unsaved edits would be lost", asyn
   const accepted = fixture({ confirm: true, dirty: true });
   accepted.ui.editingNoteId = "note-1";
   assert.equal(await accepted.api.moveNoteToTrash({ id: "note-1", title: "Draft" }), true);
-  assert.ok(accepted.calls.some(([name]) => name === "close-editor"));
+  // The editor closes before the refresh, so reconciliation never reports the
+  // user's own Trash action as a removal elsewhere.
+  assert.deepEqual(accepted.calls.slice(1, 4), [
+    ["delete", "note-1"],
+    ["close-editor", true],
+    ["refresh", true],
+  ]);
 });
 
 test("irreversible Trash actions still require confirmation", async () => {

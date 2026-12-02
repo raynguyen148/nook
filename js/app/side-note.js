@@ -137,9 +137,16 @@
       const immediate = Boolean(options && typeof options === "object" && options.immediate);
       const restoreToggleFocus = !immediate && Boolean(elements.secondarySurface?.contains(document.activeElement));
 
-      if (!immediate && secondaryEditorSession?.hasUnsavedChanges()) {
-        const saved = await saveSecondaryNote();
-        if (!saved) return false;
+      if (!immediate) {
+        // A running autosave captured an older draft; wait for it, then save
+        // any newer typing instead of treating its "still dirty" result as a
+        // failed close.
+        if (secondarySaveOperation) await secondarySaveOperation;
+        if (secondaryEditorSession) syncSecondaryEditorDraft();
+        if (secondaryEditorSession?.saving || secondaryEditorSession?.hasUnsavedChanges()) {
+          const saved = await saveSecondaryNote();
+          if (!saved) return false;
+        }
       }
       clearTimeout(ui.secondaryAutoSaveTimer);
       ui.secondaryAutoSaveTimer = 0;

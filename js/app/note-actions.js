@@ -35,8 +35,10 @@ globalThis[Symbol.for("nook.app.modules")].register("note-actions", (app) => {
 
     try {
       await storage.deleteNote(note.id);
-      await refreshLibrary({ broadcast: true });
+      // Close before refreshing so reconciliation does not report the user's
+      // own (already confirmed) Trash action as a removal elsewhere.
       if (ui.editingNoteId === note.id) api.closeNoteEditor?.({ discardStoredDraft: true });
+      await refreshLibrary({ broadcast: true });
       showToast("Note moved to Trash.", "success", {
         label: "Undo",
         onClick: async () => {

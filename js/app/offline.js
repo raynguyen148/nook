@@ -173,6 +173,25 @@ globalThis[Symbol.for("nook.app.modules")].register("offline", (app) => {
     });
   }
 
+  function notifyUpdatedElsewhere() {
+    ui.waitingServiceWorker = null;
+    elements.applyOfflineUpdate?.classList.add("is-hidden");
+    const message = hasDirtyDraft()
+      ? "Nook was updated in another tab. Save active drafts, then reload this tab."
+      : "Nook was updated in another tab. Reload this tab to use the new version.";
+    if (elements.offlineAppMessage) elements.offlineAppMessage.textContent = message;
+    showToast(message, "success", {
+      label: "Reload",
+      onClick: () => {
+        if (hasDirtyDraft()) {
+          showToast("Save active drafts before reloading.", "error");
+          return;
+        }
+        location.reload();
+      },
+    });
+  }
+
   async function setupHostedOfflineApp() {
     const hosted = isHostedContext();
     if (!hosted || !("serviceWorker" in navigator)) {
@@ -193,8 +212,16 @@ globalThis[Symbol.for("nook.app.modules")].register("offline", (app) => {
       if (registration.waiting) showWaitingServiceWorker(registration.waiting);
       observeInstallingWorker(registration.installing);
       registration.addEventListener("updatefound", () => observeInstallingWorker(registration.installing));
+      // The first install also claims this tab; only a replaced controller means
+      // the old cache is gone and this tab is running a superseded version.
+      let hadController = Boolean(navigator.serviceWorker.controller);
       navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (!updateRequested) return;
+        const replacedController = hadController;
+        hadController = true;
+        if (!updateRequested) {
+          if (replacedController) notifyUpdatedElsewhere();
+          return;
+        }
         updateRequested = false;
         if (hasDirtyDraft()) {
           elements.offlineAppMessage.textContent = "Update activated. Reload after active drafts are saved.";

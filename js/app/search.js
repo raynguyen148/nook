@@ -20,9 +20,35 @@
       return ui.query.trim().toLocaleLowerCase();
     }
 
+    // Lowercasing can change string length (for example, "İ" becomes two code
+    // units), so matches found in the lowercased text are mapped back to the
+    // original text's offsets before slicing it.
+    function lowercaseWithOffsets(text) {
+      const lower = text.toLocaleLowerCase();
+      if (lower.length === text.length) return { lower, start: (index) => index, end: (index) => index };
+      const starts = [];
+      const ends = [];
+      let mapped = "";
+      let position = 0;
+      for (const character of text) {
+        const originalEnd = position + character.length;
+        const lowered = character.toLocaleLowerCase();
+        for (let offset = 0; offset < lowered.length; offset += 1) {
+          starts.push(position);
+          ends.push(originalEnd);
+        }
+        mapped += lowered;
+        position = originalEnd;
+      }
+      return {
+        lower: mapped,
+        start: (index) => (index < starts.length ? starts[index] : text.length),
+        end: (index) => (index > 0 ? ends[Math.min(index, ends.length) - 1] : 0),
+      };
+    }
+
     function appendHighlightedText(element, value) {
       const text = String(value ?? "");
-      const query = ui.query.trim();
       const normalizedQuery = normalizedSearchQuery();
 
       if (!normalizedQuery) {
@@ -30,21 +56,23 @@
         return;
       }
 
-      const normalizedText = text.toLocaleLowerCase();
+      const { lower: normalizedText, start: originalStart, end: originalEnd } = lowercaseWithOffsets(text);
       const fragment = document.createDocumentFragment();
       let cursor = 0;
-      let matchIndex = normalizedText.indexOf(normalizedQuery, cursor);
+      let matchIndex = normalizedText.indexOf(normalizedQuery);
 
       while (matchIndex !== -1) {
-        fragment.append(document.createTextNode(text.slice(cursor, matchIndex)));
+        const matchStart = originalStart(matchIndex);
+        const matchEnd = originalEnd(matchIndex + normalizedQuery.length);
+        fragment.append(document.createTextNode(text.slice(cursor, matchStart)));
         fragment.append(
           createElement("mark", {
             className: "search-highlight",
-            text: text.slice(matchIndex, matchIndex + query.length),
+            text: text.slice(matchStart, matchEnd),
           }),
         );
-        cursor = matchIndex + query.length;
-        matchIndex = normalizedText.indexOf(normalizedQuery, cursor);
+        cursor = matchEnd;
+        matchIndex = normalizedText.indexOf(normalizedQuery, matchIndex + normalizedQuery.length);
       }
 
       fragment.append(document.createTextNode(text.slice(cursor)));
@@ -114,23 +142,26 @@
       if (!preview || !normalizedQuery) return preview || "No content yet.";
 
       const content = String(note?.content || "");
-      const rawMatchIndex = content.toLocaleLowerCase().indexOf(normalizedQuery);
-      if (rawMatchIndex === -1) return preview;
+      const contentOffsets = lowercaseWithOffsets(content);
+      const lowerMatchIndex = contentOffsets.lower.indexOf(normalizedQuery);
+      if (lowerMatchIndex === -1) return preview;
+      const rawMatchIndex = contentOffsets.start(lowerMatchIndex);
+      const rawMatchEnd = contentOffsets.end(lowerMatchIndex + normalizedQuery.length);
       const excerptStart = Math.max(0, rawMatchIndex - SEARCH_PREVIEW_BEFORE * 2);
-      const excerptEnd = Math.min(
-        content.length,
-        rawMatchIndex + normalizedQuery.length + SEARCH_PREVIEW_AFTER * 2,
-      );
+      const excerptEnd = Math.min(content.length, rawMatchEnd + SEARCH_PREVIEW_AFTER * 2);
       const rawExcerpt = content.slice(excerptStart, excerptEnd);
       const plainExcerpt = globalThis.NookMarkdown?.toPlainText
         ? globalThis.NookMarkdown.toPlainText(rawExcerpt)
         : rawExcerpt;
       const excerpt = normalizePreviewText(plainExcerpt);
-      const matchIndex = excerpt.toLocaleLowerCase().indexOf(normalizedQuery);
-      if (matchIndex === -1) return preview;
+      const excerptOffsets = lowercaseWithOffsets(excerpt);
+      const lowerExcerptIndex = excerptOffsets.lower.indexOf(normalizedQuery);
+      if (lowerExcerptIndex === -1) return preview;
+      const matchIndex = excerptOffsets.start(lowerExcerptIndex);
+      const matchEnd = excerptOffsets.end(lowerExcerptIndex + normalizedQuery.length);
 
       const start = Math.max(0, matchIndex - SEARCH_PREVIEW_BEFORE);
-      const end = Math.min(excerpt.length, matchIndex + normalizedQuery.length + SEARCH_PREVIEW_AFTER);
+      const end = Math.min(excerpt.length, matchEnd + SEARCH_PREVIEW_AFTER);
       const leadingEllipsis = excerptStart > 0 || start > 0 ? "…" : "";
       const trailingEllipsis = excerptEnd < content.length || end < excerpt.length ? "…" : "";
       return `${leadingEllipsis}${excerpt.slice(start, end).trim()}${trailingEllipsis}`;

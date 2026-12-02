@@ -746,8 +746,18 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
     elements.deleteLibraryDialog.setAttribute("aria-busy", String(busy));
   }
 
+  function hasUnsavedEditorDrafts() {
+    return Boolean(hasUnsavedNoteChanges() || api.hasUnsavedSecondaryChanges?.());
+  }
+
   function openDeleteLibraryDialog() {
     if (elements.deleteLibraryDialog.open || ui.deleteLibraryInFlight) return;
+    // Deleting the library also removes recovery copies and images, so an
+    // unsaved draft would be lost; require it to be saved or closed first.
+    if (hasUnsavedEditorDrafts()) {
+      showError(new Error("Save or close unfinished editor drafts before deleting all data."));
+      return;
+    }
     const noteCount = library.notes.length;
     const trashCount = library.notes.filter(isDeletedNote).length;
     const trashDetail = trashCount ? `, including ${pluralize(trashCount, "note")} in Trash,` : "";
@@ -799,6 +809,10 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
 
   async function deleteLibraryData() {
     if (elements.deleteLibraryConfirmation.value.trim() !== "DELETE" || ui.deleteLibraryInFlight) return;
+    if (hasUnsavedEditorDrafts()) {
+      showError(new Error("An editor changed while confirming. Save or close it before deleting all data."));
+      return;
+    }
     ui.deleteLibraryInFlight = true;
     syncDeleteLibraryConfirmation();
     try {

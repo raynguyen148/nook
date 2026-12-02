@@ -757,6 +757,9 @@ globalThis[Symbol.for("nook.app.modules")].register("editor", (app) => {
       const result = await primaryController.save();
       if (!isCurrentNoteEditorSession(session) || primaryEditorSession !== editorSession) return;
       if (result.status === "conflict-kept") {
+        // The user chose to keep the draft; a queued close must not reopen
+        // the conflict dialog from the finally block.
+        ui.noteCloseAfterSaveRequested = false;
         return;
       }
 

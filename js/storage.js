@@ -56,6 +56,7 @@
   ];
 
   let databasePromise;
+  let openedDatabase = null;
 
   function nowIso() {
     return new Date().toISOString();
@@ -140,6 +141,30 @@
     }
   }
 
+  function forgetDatabase(database) {
+    if (openedDatabase !== database) return;
+    openedDatabase = null;
+    databasePromise = undefined;
+    try {
+      database.close();
+    } catch {
+      // The connection is already closed.
+    }
+  }
+
+  async function beginTransaction(storeNames, mode) {
+    const database = await openDatabase();
+    try {
+      return database.transaction(storeNames, mode);
+    } catch (error) {
+      if (error?.name !== "InvalidStateError") throw error;
+      // The cached connection is closing or closed; reopen it once.
+      forgetDatabase(database);
+      const reopened = await openDatabase();
+      return reopened.transaction(storeNames, mode);
+    }
+  }
+
   function openDatabase() {
     if (databasePromise) return databasePromise;
 
@@ -179,8 +204,16 @@
         }
         database.onversionchange = () => {
           database.close();
+          if (openedDatabase === database) openedDatabase = null;
           if (databasePromise === pendingOpen) databasePromise = undefined;
         };
+        // The browser can close a connection on its own (site data cleared,
+        // storage server lost). Forget it so the next operation reopens.
+        database.onclose = () => {
+          if (openedDatabase === database) openedDatabase = null;
+          if (databasePromise === pendingOpen) databasePromise = undefined;
+        };
+        openedDatabase = database;
         resolve(database);
       };
     });
@@ -346,8 +379,7 @@
   }
 
   async function getAttachment(id) {
-    const database = await openDatabase();
-    const transaction = database.transaction([STORE.attachments], "readonly");
+    const transaction = await beginTransaction([STORE.attachments], "readonly");
     const record = await requestResult(transaction.objectStore(STORE.attachments).get(requireId(id, "Image")));
     await transactionDone(transaction);
     return record ? new Blob([record.bytes], { type: record.mimeType }) : null;
@@ -621,11 +653,10 @@
   }
 
   async function getSnapshot({ includeHistory = false, includeAttachments = false } = {}) {
-    const database = await openDatabase();
     const storeNames = [STORE.notes, STORE.types, STORE.tags, STORE.meta];
     if (includeHistory) storeNames.push(STORE.noteVersions);
     if (includeAttachments) storeNames.push(STORE.attachments);
-    const transaction = database.transaction(storeNames, "readonly");
+    const transaction = await beginTransaction(storeNames, "readonly");
     const notesRequest = transaction.objectStore(STORE.notes).getAll();
     const typesRequest = transaction.objectStore(STORE.types).getAll();
     const tagsRequest = transaction.objectStore(STORE.tags).getAll();
@@ -651,8 +682,7 @@
 
   async function getNote(id) {
     const noteId = requireId(id, "Note");
-    const database = await openDatabase();
-    const transaction = database.transaction([STORE.notes], "readonly");
+    const transaction = await beginTransaction([STORE.notes], "readonly");
     const note = await requestResult(transaction.objectStore(STORE.notes).get(noteId));
     await transactionDone(transaction);
     return note ? normalizeNoteRecord(note) : null;
@@ -680,16 +710,8 @@
   ];
 
   async function runAtomicMutation({ read, apply }) {
-    const database = await openDatabase();
+    const transaction = await beginTransaction(MUTATION_STORE_NAMES, "readwrite");
     return new Promise((resolve, reject) => {
-      let transaction;
-      try {
-        transaction = database.transaction(MUTATION_STORE_NAMES, "readwrite");
-      } catch (error) {
-        reject(error);
-        return;
-      }
-
       const stores = {
         notes: transaction.objectStore(STORE.notes),
         types: transaction.objectStore(STORE.types),
@@ -774,12 +796,33 @@
 
   // Every mutation keeps the shared transaction scope for coherent concurrent
   // writes, while callers can limit reads to the stores their operation needs.
+  const STORE_WRITE_METHODS = new Set(["add", "put", "delete", "clear"]);
+
+  // Wraps the transaction's stores so a callback that only reads (for example,
+  // reusing an existing tag or Daily note) does not record a library mutation.
+  function trackStoreWrites(stores) {
+    const state = { wrote: false };
+    const tracked = Object.fromEntries(Object.entries(stores).map(([name, store]) => [name, new Proxy(store, {
+      get(target, property) {
+        const value = Reflect.get(target, property, target);
+        if (typeof value !== "function") return value;
+        if (!STORE_WRITE_METHODS.has(property)) return value.bind(target);
+        return (...args) => {
+          state.wrote = true;
+          return value.apply(target, args);
+        };
+      },
+    })]));
+    return { tracked, state };
+  }
+
   async function mutateLibrary(callback, { readStores = [STORE.notes, STORE.types, STORE.tags, STORE.meta] } = {}) {
     const names = [...new Set(readStores)];
     return runAtomicMutation({
       read: (stores) => names.map((name) => ({ key: name, request: stores[name].getAll() })),
-      apply: (records, stores) => ({
-        result: callback(
+      apply: (records, stores) => {
+        const { tracked, state } = trackStoreWrites(stores);
+        const result = callback(
           {
             notes: records[STORE.notes] || [],
             types: records[STORE.types] || [],
@@ -788,9 +831,10 @@
             meta: records[STORE.meta] || [],
             attachments: records[STORE.attachments] || [],
           },
-          stores,
-        ),
-      }),
+          tracked,
+        );
+        return { result, changed: state.wrote };
+      },
     });
   }
 
@@ -1433,8 +1477,7 @@
   async function listNoteVersions(id, { limit = HISTORY_RETENTION_LIMIT } = {}) {
     const noteId = requireId(id, "Note");
     if (!Number.isInteger(limit) || limit < 1) throw new Error("History limit must be a positive integer.");
-    const database = await openDatabase();
-    const transaction = database.transaction([STORE.noteVersions], "readonly");
+    const transaction = await beginTransaction([STORE.noteVersions], "readonly");
     const versions = await requestResult(
       transaction.objectStore(STORE.noteVersions).index("by-note-id").getAll(noteId),
     );
@@ -1445,8 +1488,7 @@
   async function getNoteVersion(id, revision) {
     const noteId = requireId(id, "Note");
     const version = requireRevision(revision, "Note history revision");
-    const database = await openDatabase();
-    const transaction = database.transaction([STORE.noteVersions], "readonly");
+    const transaction = await beginTransaction([STORE.noteVersions], "readonly");
     const result = await requestResult(
       transaction.objectStore(STORE.noteVersions).get(versionId(noteId, version)),
     );

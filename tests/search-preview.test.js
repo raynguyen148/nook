@@ -39,7 +39,7 @@ function fixture(query = "", markdown = null) {
     ui: { query, tagIds: new Set(), selectedNoteTagIds: new Set() },
   };
   installer(app);
-  return { api: app.api, library: app.library, conversions: () => conversions };
+  return { api: app.api, context, library: app.library, conversions: () => conversions };
 }
 
 test("note-card previews are bounded and reused until note content changes", () => {
@@ -89,4 +89,26 @@ test("note-card previews keep block boundaries and skip an opening heading that 
 
   note.title = "Unrelated title";
   assert.match(f.api.previewForSearch(note), /^Code review checklist · A useful review/);
+});
+
+test("search highlights stay aligned after characters whose lowercase form is longer", () => {
+  const f = fixture("note");
+  const parts = [];
+  const element = { replaceChildren(fragment) { parts.push(...fragment.parts); } };
+  f.api.createElement = (tag, { text }) => ({ tag, text });
+  f.context.document = {
+    createDocumentFragment: () => ({ parts: [], append(node) { this.parts.push(node); } }),
+    createTextNode: (text) => ({ text }),
+  };
+  // "İ" lowercases to two code units, which used to shift every later match.
+  f.api.appendHighlightedText(element, "İstanbul note, another Note");
+  assert.deepEqual(parts.filter((part) => part.tag === "mark").map((part) => part.text), ["note", "Note"]);
+  assert.equal(parts.map((part) => part.text).join(""), "İstanbul note, another Note");
+});
+
+test("search previews find the match after characters whose lowercase form is longer", () => {
+  const f = fixture("needle");
+  // 400 extra code units after lowercasing moved the excerpt window past the match.
+  const note = { id: "note-1", content: `${"İ".repeat(400)} ${"word ".repeat(400)}needle tail` };
+  assert.match(f.api.previewForSearch(note), /^….*needle tail$/);
 });
