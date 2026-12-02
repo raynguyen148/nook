@@ -766,7 +766,6 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-1-5);
-  margin-left: -1.45rem;
 }
 
 
@@ -782,8 +781,13 @@
   height: 0.92rem !important;
   min-height: 0 !important;
   max-height: 0.92rem !important;
-  margin: 0.32rem 0 0 0;
+  /* The box sits in the bullet gutter so task text lines up with sibling
+     bullet text, and is centred on the first line at any theme line height. */
+  margin: 0.32rem 0 0 calc(-0.92rem - var(--space-1-5));
+  margin-top: calc((1lh - 0.92rem) / 2);
   padding: 0 !important;
+  font: inherit;
+  line-height: inherit;
   border: 1.5px solid color-mix(in srgb, currentColor 55%, transparent) !important;
   border-radius: 0.2rem;
   color: inherit;
@@ -842,7 +846,6 @@
 .note-content-preview .markdown-task-item > :not(input, .markdown-task-content) {
   flex-basis: 100%;
   min-width: 0;
-  margin-left: 1.3rem;
 }
 
 
