@@ -36,7 +36,6 @@ globalThis[Symbol.for("nook.app.modules")].register("events", (app) => {
     syncGlassUI,
     setGlass,
     setBackgroundStyle,
-    clearAutoThemeTimer,
     refreshAutoTheme,
     setTheme,
     syncSidebarUI,
@@ -120,7 +119,6 @@ globalThis[Symbol.for("nook.app.modules")].register("events", (app) => {
     renderSecondaryTagSuggestions,
     normalizeSecondaryTagEditorInput,
     setSecondaryTagInputExpanded,
-    selectSecondaryNoteTag,
     addSecondaryTagFromEditor,
     saveNote,
     moveNoteToTrash,
@@ -273,7 +271,6 @@ globalThis[Symbol.for("nook.app.modules")].register("events", (app) => {
     document.addEventListener("visibilitychange", refreshAutoTheme);
     window.addEventListener("focus", refreshAutoTheme);
     window.addEventListener("pageshow", refreshAutoTheme);
-    window.addEventListener("pagehide", clearAutoThemeTimer);
     elements.organize.addEventListener("click", () => openOrganize());
     elements.import?.addEventListener("click", () => elements.importInput.click());
     elements.importInput.addEventListener("change", importLibrary);

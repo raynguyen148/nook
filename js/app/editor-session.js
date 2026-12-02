@@ -162,11 +162,6 @@
     }
   }
 
-  function cloneMaybeDraft(value) {
-    if (!value) return null;
-    return cloneDraft(value);
-  }
-
   function createDraftRecoveryStore({
     storage = getDefaultStorage(),
     now = () => Date.now(),

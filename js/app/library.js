@@ -197,11 +197,7 @@ globalThis[Symbol.for("nook.app.modules")].register("library", (app) => {
 
   function closeSortPicker(opts) { sortPicker?.close(opts); }
 
-  function openSortPicker() { sortPicker?.open(); }
-
   function syncSortPicker() { sortPicker?.sync(); }
-
-  function setSortPickerValue(val) { sortPicker?.setValue(val); }
 
   function enhanceSortSelect() {
     if (!sortPicker) {
@@ -750,7 +746,7 @@ globalThis[Symbol.for("nook.app.modules")].register("library", (app) => {
     });
     elements.pagination.append(previous);
 
-    paginationItems(totalPages).forEach((item, index) => {
+    paginationItems(totalPages).forEach((item) => {
       if (item === "ellipsis") {
         elements.pagination.append(createElement("span", { className: "pagination-ellipsis", text: "…", attributes: { "aria-hidden": "true" } }));
         return;

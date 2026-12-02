@@ -275,14 +275,6 @@ globalThis[Symbol.for("nook.app.modules")].register("preferences", (app) => {
     return app.theme.resolve("auto");
   }
 
-  function clearAutoThemeTimer() {
-    // No-op for backward compatibility with events.js
-  }
-
-  function scheduleAutoTheme() {
-    // No-op for backward compatibility with events.js
-  }
-
   function refreshAutoTheme() {
     if (ui.theme === "auto" && document.documentElement.dataset.theme !== resolveAutoTheme()) {
       applyThemeWhenReady();
@@ -1261,7 +1253,6 @@ globalThis[Symbol.for("nook.app.modules")].register("preferences", (app) => {
     handleThemeMenuClick,
     handleThemeMenuKeydown,
     syncThemeUI,
-    clearAutoThemeTimer,
     refreshAutoTheme,
     setTheme,
     syncSidebarUI,
