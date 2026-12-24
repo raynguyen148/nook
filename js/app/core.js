@@ -18,6 +18,7 @@ globalThis[Symbol.for("nook.app.modules")].register("core", (app) => {
   const NOTE_DETAIL_FONT_SIZE_MIN = 12;
   const NOTE_DETAIL_FONT_SIZE_MAX = 20;
   const NOTE_DETAIL_FONT_SIZE_DEFAULT = 16;
+  const CODE_WRAP_STORAGE_KEY = "nook:code-wrap";
   const VIEW_MODE_ANIMATION_DURATION = 180;
   const VIEW_MODE_ANIMATION_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
   const MOTION = Object.freeze({
@@ -50,7 +51,7 @@ globalThis[Symbol.for("nook.app.modules")].register("core", (app) => {
   });
   const elements = app.elements;
   const storedFilters = getStoredFilters();
-  const library = { notes: [], types: [], tags: [], searchIndex: new Map(), previewIndex: new Map() };
+  const library = { mutationId: "", notes: [], types: [], tags: [], searchIndex: new Map(), previewIndex: new Map() };
   const ui = {
     theme: getStoredTheme(),
     glass: theme.glass.read(),
@@ -67,6 +68,7 @@ globalThis[Symbol.for("nook.app.modules")].register("core", (app) => {
     viewMode: getStoredViewMode(),
     notePreviewLines: getStoredNotePreviewLines(),
     noteDetailFontSize: getStoredNoteDetailFontSize(),
+    codeWrap: getStoredCodeWrap(),
     page: 1,
     pageSize: PAGE_SIZE,
     paginationColumns: 0,
@@ -207,6 +209,14 @@ globalThis[Symbol.for("nook.app.modules")].register("core", (app) => {
       return normalizeNoteDetailFontSize(window.localStorage.getItem(NOTE_DETAIL_FONT_SIZE_STORAGE_KEY));
     } catch {
       return NOTE_DETAIL_FONT_SIZE_DEFAULT;
+    }
+  }
+
+  function getStoredCodeWrap() {
+    try {
+      return window.localStorage.getItem(CODE_WRAP_STORAGE_KEY) === "true";
+    } catch {
+      return false;
     }
   }
 
@@ -432,6 +442,7 @@ globalThis[Symbol.for("nook.app.modules")].register("core", (app) => {
       NOTE_DETAIL_FONT_SIZE_MAX,
       NOTE_DETAIL_FONT_SIZE_MIN,
       NOTE_DETAIL_FONT_SIZE_STORAGE_KEY,
+      CODE_WRAP_STORAGE_KEY,
       PINNED_TRAY_COLLAPSED_STORAGE_KEY,
       SORT_STORAGE_KEY,
       THEME_STORAGE_KEY,

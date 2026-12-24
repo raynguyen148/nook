@@ -319,15 +319,25 @@ async function main() {
       if (checkScroll) assert.ok(bounds.scrollWidth <= bounds.clientWidth + 1, `${selector} has horizontal overflow: ${JSON.stringify(bounds)}`);
     }
 
-    async function assertCompactMatchesLibrary(page, pane, label) {
+    async function assertCompactMatchesLibrary(page, pane, label, { pinnedFixture = false } = {}) {
       await page.mouse.move(0, 0);
       await page.locator(`#${pane}-note-search`).focus();
       await page.waitForTimeout(160);
-      const snapshots = await page.evaluate((pane) => {
-        const picker = document.querySelector(`#${pane}-notes-list .note-card`);
-        const title = picker.querySelector(".note-card__title").textContent;
-        const library = [...document.querySelectorAll("#notes-list .note-card")]
-          .find(card => card.querySelector(".note-card__title").textContent === title);
+      const snapshots = await page.evaluate(({ pane, pinnedFixture }) => {
+        // The tray marks the group, while the picker emphasizes each pinned card.
+        // Compare the same ordinary tagged note, keeping all painted properties.
+        const list = document.querySelector(`#${pane}-notes-list`);
+        const picker = list.querySelector(pinnedFixture ? ".note-card:not(.note-card--pinned):has(.tag-chip)" : ".note-card");
+        const cards = [...document.querySelectorAll("#notes-list .note-card")];
+        if (pinnedFixture) {
+          const pinned = list.querySelector(".note-card--pinned");
+          const trayCard = cards.find(card => card.dataset.noteId === pinned?.dataset.noteId);
+          if (!trayCard?.closest(".pinned-tray") || trayCard.classList.contains("note-card--pinned")) {
+            throw new Error("Expected grouped pin styling in the library and individual emphasis in the picker");
+          }
+        }
+        if (!picker) throw new Error("Missing Compact comparison card");
+        const library = cards.find(card => card.dataset.noteId === picker.dataset.noteId);
         const properties = ["display", "flexDirection", "fontFamily", "fontSize", "fontWeight", "lineHeight",
           "letterSpacing", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gap",
           "color", "backgroundColor", "borderTopWidth", "borderTopColor", "borderRadius", "whiteSpace"];
@@ -359,7 +369,7 @@ async function main() {
             return [selector || "card", visual];
           }));
         return { library: snapshot(library), picker: snapshot(picker) };
-      }, pane);
+      }, { pane, pinnedFixture });
       assert.deepEqual(snapshots.picker, snapshots.library, `${label}: Compact must share the library's visual styles`);
     }
 
@@ -373,6 +383,9 @@ async function main() {
         typeId: type.id, tagIds: tags.map(tag => tag.id),
       });
       await PersonalNotesStorage.setNotePinned(note.id, true);
+      await PersonalNotesStorage.saveNote({
+        title: "Unpinned project note", content: note.content, typeId: type.id, tagIds: note.tagIds,
+      });
     });
     for (const theme of ["light", "coffee", "forest", "midnight", "dark", "aurora", "retro", "eink"]) {
       await matrix.page.evaluate((value) => localStorage.setItem("nook:theme", value), theme);
@@ -419,7 +432,7 @@ async function main() {
             }
             if (layout === "focus") matrix.focusHeight = height;
             if (layout === "compact") {
-              await assertCompactMatchesLibrary(matrix.page, pane, `${theme}/${width}/${pane}`);
+              await assertCompactMatchesLibrary(matrix.page, pane, `${theme}/${width}/${pane}`, { pinnedFixture: true });
               assert.ok(height < matrix.focusHeight * 0.65, `${theme}/${pane}: compact must condense the cards`);
               assert.ok(await row.locator(".note-card__title").evaluate((el) => el.clientWidth > 20), "Keep a readable title target");
               const timestamp = await row.locator(".note-card__date").evaluate((el) => ({

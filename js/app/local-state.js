@@ -154,6 +154,7 @@
     }
 
     Object.assign(api, {
+      legacyDraftKey: DRAFT_RECOVERY_STORAGE_KEY,
       clearStoredNoteDraft,
       getStoredNoteDraft,
       createDefaultBackupHealth,

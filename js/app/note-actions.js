@@ -11,18 +11,29 @@ globalThis[Symbol.for("nook.app.modules")].register("note-actions", (app) => {
   const refreshLibrary = (...args) => api.refreshLibrary(...args);
   const isDeletedNote = (...args) => api.isDeletedNote(...args);
 
+  function noteGuard(note) {
+    return { expectedRevision: note.revision, expectedSnapshot: { ...note, tagIds: [...note.tagIds] } };
+  }
+
   async function moveNoteToTrash(note, { preserveSidePicker = false } = {}) {
     if (!note || ui.noteSaveInFlight) return false;
 
+    const guard = noteGuard(note);
     const discardsUnsavedEdits = ui.editingNoteId === note.id && api.hasUnsavedNoteChanges?.();
     if (discardsUnsavedEdits) {
+      // An autosave behind the question would save the edits being discarded
+      // and make the reviewed revision stale.
+      api.clearNoteAutoSave?.();
       const confirmed = await requestConfirmation({
         title: "Move note and discard unsaved edits?",
         description: `“${note.title}” can be restored from Trash, but its unsaved edits cannot be recovered.`,
         confirmLabel: "Move to Trash",
         cancelLabel: "Keep editing",
       });
-      if (!confirmed) return false;
+      if (!confirmed) {
+        api.scheduleNoteAutoSave?.();
+        return false;
+      }
     }
 
     const keepPicker = preserveSidePicker && note.id !== ui.editingNoteId &&
@@ -30,11 +41,15 @@ globalThis[Symbol.for("nook.app.modules")].register("note-actions", (app) => {
         (elements.secondaryPickerView && !elements.secondaryPickerView.classList.contains("is-hidden")));
     if (ui.dualPaneOpen && !keepPicker) {
       const sideClosed = await api.closeDualPane?.();
-      if (!sideClosed || ui.dualPaneOpen) return false;
+      if (!sideClosed || ui.dualPaneOpen) {
+        if (discardsUnsavedEdits) api.scheduleNoteAutoSave?.();
+        return false;
+      }
     }
 
     try {
-      await storage.deleteNote(note.id);
+      const trashed = await storage.deleteNote(note.id, guard);
+      const undoGuard = noteGuard(trashed);
       // Close before refreshing so reconciliation does not report the user's
       // own (already confirmed) Trash action as a removal elsewhere.
       if (ui.editingNoteId === note.id) api.closeNoteEditor?.({ discardStoredDraft: true });
@@ -43,7 +58,7 @@ globalThis[Symbol.for("nook.app.modules")].register("note-actions", (app) => {
         label: "Undo",
         onClick: async () => {
           try {
-            await storage.restoreNote(note.id);
+            await storage.restoreNote(note.id, undoGuard);
             await refreshLibrary({ broadcast: true });
           } catch (error) {
             showError(error, "We could not undo moving this note to Trash.");
@@ -52,6 +67,7 @@ globalThis[Symbol.for("nook.app.modules")].register("note-actions", (app) => {
       });
       return true;
     } catch (error) {
+      if (discardsUnsavedEdits) api.scheduleNoteAutoSave?.();
       showError(error, "We could not move this note to Trash.");
       return false;
     }
@@ -59,7 +75,7 @@ globalThis[Symbol.for("nook.app.modules")].register("note-actions", (app) => {
 
   async function toggleNotePinned(note) {
     try {
-      await storage.setNotePinned(note.id, !note.isPinned);
+      await storage.setNotePinned(note.id, !note.isPinned, noteGuard(note));
       await refreshLibrary({ broadcast: true });
       return true;
     } catch (error) {
@@ -70,7 +86,7 @@ globalThis[Symbol.for("nook.app.modules")].register("note-actions", (app) => {
 
   async function restoreNoteWithFeedback(note) {
     try {
-      await storage.restoreNote(note.id);
+      await storage.restoreNote(note.id, noteGuard(note));
       await refreshLibrary({ broadcast: true });
       return true;
     } catch (error) {
@@ -80,6 +96,7 @@ globalThis[Symbol.for("nook.app.modules")].register("note-actions", (app) => {
   }
 
   async function permanentlyDeleteNoteWithConfirmation(note) {
+    const expectedMutationId = library.mutationId;
     if (!note || ui.noteSaveInFlight) return false;
     const confirmed = await requestConfirmation({
       title: "Delete note permanently?",
@@ -89,7 +106,7 @@ globalThis[Symbol.for("nook.app.modules")].register("note-actions", (app) => {
     });
     if (!confirmed) return false;
     try {
-      await storage.permanentlyDeleteNote(note.id);
+      await storage.permanentlyDeleteNote(note.id, { expectedMutationId });
       await refreshLibrary({ broadcast: true });
       return true;
     } catch (error) {
@@ -99,6 +116,7 @@ globalThis[Symbol.for("nook.app.modules")].register("note-actions", (app) => {
   }
 
   async function emptyTrashWithConfirmation() {
+    const expectedMutationId = library.mutationId;
     const trashedCount = library.notes.filter(isDeletedNote).length;
     if (!trashedCount) return false;
     const confirmed = await requestConfirmation({
@@ -109,7 +127,7 @@ globalThis[Symbol.for("nook.app.modules")].register("note-actions", (app) => {
     });
     if (!confirmed) return false;
     try {
-      await storage.emptyTrash();
+      await storage.emptyTrash({ expectedMutationId });
       await refreshLibrary({ broadcast: true });
       return true;
     } catch (error) {

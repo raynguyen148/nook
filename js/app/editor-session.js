@@ -19,6 +19,29 @@
 
   let nextSessionNumber = 0;
   let cachedDefaultTabId = "";
+  // Shared by both pane controllers and Draft Recovery. A failed local write
+  // must not expose an older draft when the pane is closed or replaced.
+  const temporaryDrafts = new Map();
+  let temporaryLoaded = false;
+  let onTemporaryChange = null;
+
+  function loadTemporaryDrafts() {
+    if (temporaryLoaded) return;
+    temporaryLoaded = true;
+    try {
+      const tab = globalThis.sessionStorage;
+      for (let index = 0; index < tab.length; index += 1) {
+        const key = tab.key(index);
+        if (key?.startsWith(DRAFT_RECOVERY_PREFIX)) temporaryDrafts.set(key, tab.getItem(key));
+      }
+    } catch { /* Memory remains available when browser storage is blocked. */ }
+  }
+
+  function clearTemporaryDraft(key) {
+    if (!temporaryDrafts.delete(key)) return;
+    try { globalThis.sessionStorage.removeItem(key); } catch { /* Best effort. */ }
+    if (!temporaryDrafts.size) onTemporaryChange?.(false);
+  }
 
   function nowIso() {
     return new Date().toISOString();
@@ -168,6 +191,7 @@
     maxAgeMs = DEFAULT_DRAFT_MAX_AGE_MS,
     tabId = "",
   } = {}) {
+    loadTemporaryDrafts();
     const resolvedTabId = String(tabId || defaultTabId());
     const imageProtections = new Map();
 
@@ -296,44 +320,57 @@
     }
 
     function removeKey(key) {
-      if (!key || !key.startsWith(DRAFT_RECOVERY_PREFIX) || typeof storage?.removeItem !== "function") return false;
+      if (!key || !key.startsWith(DRAFT_RECOVERY_PREFIX)) return false;
+      const temporary = temporaryDrafts.get(key);
+      let raw = temporary || "";
+      let savedAt = nowIso();
       try {
-        let savedAt = nowIso();
-        let raw = "";
-        try { raw = storage.getItem(key) || ""; savedAt = JSON.parse(raw || "null")?.savedAt || savedAt; } catch { /* Malformed recovery can still be discarded. */ }
-        storage.removeItem(key);
-        if (imageProtections.has(key) || raw.includes("nook-asset:")) protectImages(key, [], savedAt, true);
-        return true;
+        raw ||= storage?.getItem(key) || "";
+        savedAt = JSON.parse(raw || "null")?.savedAt || savedAt;
+      } catch { /* Malformed recovery can still be discarded. */ }
+      try {
+        storage?.removeItem(key);
       } catch {
-        return false;
+        if (!temporary) return false;
+      }
+      clearTemporaryDraft(key);
+      if (imageProtections.has(key) || raw.includes("nook-asset:")) protectImages(key, [], savedAt, true);
+      return true;
+    }
+
+    function parseRecord(key, raw) {
+      if (!raw) return null;
+      try {
+        return validateRecord(JSON.parse(raw), { key, checkAge: true });
+      } catch {
+        return null;
       }
     }
 
-    function read(identity) {
-      const key = keyFor(identity);
-      if (!key || !storage?.getItem) return null;
+    function readKey(key, prune = true) {
+      if (!key) return null;
       let raw;
-      try {
-        raw = storage.getItem(key);
-      } catch {
-        return null;
+      try { raw = storage?.getItem(key); } catch { /* Try the tab copy. */ }
+      const persisted = parseRecord(key, raw);
+      if (temporaryDrafts.has(key)) {
+        const temporary = parseRecord(key, temporaryDrafts.get(key));
+        // Another tab may have updated the source since this copy was made.
+        if (temporary && (!persisted || timestampMs(temporary.savedAt) > timestampMs(persisted.savedAt))) {
+          return { ...temporary, temporary: true };
+        }
+        if (prune) clearTemporaryDraft(key);
       }
-      if (!raw) return null;
-      let parsed;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        removeKey(key);
-        return null;
-      }
-      const record = validateRecord(parsed, { key, checkAge: true });
-      if (!record) removeKey(key);
-      return record;
+      if (raw && !persisted && prune) removeKey(key);
+      return persisted;
+    }
+
+    function read(identity) {
+      return readKey(keyFor(identity));
     }
 
     function write(identity, draft, { baseRevision = 0, savedAt = "", committedSnapshot = null, conflicted = false, sources = [] } = {}) {
       const normalizedIdentity = normalizeIdentity(identity);
-      if (!normalizedIdentity || !storage?.setItem) return false;
+      if (!normalizedIdentity) return false;
       const key = keyFor(normalizedIdentity);
       let normalizedDraft;
       try {
@@ -360,10 +397,16 @@
         sources,
       };
       protectImages(key, [normalizedDraft.content, committedSnapshot?.content || ""], savedAt);
+      const raw = JSON.stringify(record);
       try {
-        storage.setItem(key, JSON.stringify(record));
+        storage.setItem(key, raw);
+        clearTemporaryDraft(key);
         return true;
       } catch {
+        const first = !temporaryDrafts.size;
+        temporaryDrafts.set(key, raw);
+        try { globalThis.sessionStorage.setItem(key, raw); } catch { /* Memory only. */ }
+        if (first) onTemporaryChange?.(true);
         return false;
       }
     }
@@ -382,52 +425,74 @@
     }
 
     function enumerate({ prune = true } = {}) {
-      if (!storage || typeof storage.key !== "function") return [];
-      let length;
+      const keys = new Set(temporaryDrafts.keys());
       try {
-        length = storage.length;
-      } catch {
-        return [];
-      }
-      if (typeof length !== "number") return [];
-      const records = [];
-      const keys = [];
-      for (let index = 0; index < length; index += 1) {
-        let key;
-        try {
-          key = storage.key(index);
-        } catch {
-          continue;
+        const length = storage?.length || 0;
+        for (let index = 0; index < length; index += 1) {
+          const key = storage.key(index);
+          if (key?.startsWith(DRAFT_RECOVERY_PREFIX)) keys.add(key);
         }
-        if (typeof key === "string" && key.startsWith(DRAFT_RECOVERY_PREFIX)) keys.push(key);
-      }
-      keys.forEach((key) => {
-        let raw;
-        try {
-          raw = storage.getItem(key);
-        } catch {
-          return;
-        }
-        let parsed;
-        try {
-          parsed = JSON.parse(raw);
-        } catch {
-          if (prune) removeKey(key);
-          return;
-        }
-        const record = validateRecord(parsed, { key, checkAge: true });
-        if (!record) {
-          if (prune) removeKey(key);
-          return;
-        }
-        records.push(record);
-      });
-      return records;
+      } catch { /* Still expose all tab-only copies. */ }
+      return [...keys].map((key) => readKey(key, prune)).filter(Boolean);
     }
 
     function prune() {
       enumerate({ prune: true });
       return true;
+    }
+
+    // Drafts live outside IndexedDB. Compare the actual copies (including
+    // fallback writes) without pruning anything while a reset is pending.
+    function prepareReset(legacyKey, isOpen) {
+      function capture() {
+        const copies = new Map();
+        try {
+          for (let index = 0; index < storage.length; index += 1) {
+            const key = storage.key(index);
+            if (key === legacyKey || key?.startsWith(DRAFT_RECOVERY_PREFIX)) {
+              copies.set(key, storage.getItem(key));
+            }
+          }
+        } catch {
+          throw new Error("Cannot check recovery drafts. Allow browser storage before deleting all data.");
+        }
+        return copies;
+      }
+
+      const saved = capture();
+      const temporary = new Map(temporaryDrafts);
+      function matches(before, after) {
+        return before.size === after.size && [...before].every(([key, raw]) => after.get(key) === raw);
+      }
+
+      function check() {
+        if (!matches(saved, capture()) || !matches(temporary, temporaryDrafts)) {
+          throw new Error("Recovery drafts changed. Reopen Delete all data to review the latest drafts.");
+        }
+        if (enumerate({ prune: false }).some(isOpen)) {
+          throw new Error("A draft is open. Save or close drafts in all Nook tabs before deleting all data.");
+        }
+      }
+
+      function cleanup() {
+        // A writer can still run between the transaction and its completion.
+        try {
+          check();
+          for (const [key, raw] of saved) {
+            if (storage.getItem(key) !== raw) return false;
+            storage.removeItem(key);
+          }
+          for (const [key, raw] of temporary) {
+            if (temporaryDrafts.get(key) !== raw) return false;
+            clearTemporaryDraft(key);
+          }
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      return { check, cleanup };
     }
 
     return Object.freeze({
@@ -440,6 +505,7 @@
       write,
       remove,
       removeUnchanged,
+      prepareReset,
       enumerate,
       prune,
     });
@@ -504,6 +570,7 @@
     let activeIntent = null;
     let pendingIntent = null;
     let recovery = draftRecoveryStore;
+    let recoveryFailed = false;
     const identity = recoveryIdentity || {
       pane: normalizedPane,
       sessionId: normalizedSessionId,
@@ -528,9 +595,10 @@
       if (!recovery) return;
       const hasRecoveryContent = draftValue.id || draftValue.title.trim() || draftValue.content || draftValue.tagIds.length;
       if ((isDirty() || conflict) && hasRecoveryContent) {
-        recovery.write(identity, draftValue, { baseRevision: revision, committedSnapshot: committedDraft,
-          conflicted: Boolean(conflict), sources: recoverySources });
+        recoveryFailed = recovery.write(identity, draftValue, { baseRevision: revision, committedSnapshot: committedDraft,
+          conflicted: Boolean(conflict), sources: recoverySources }) === false;
       } else {
+        recoveryFailed = false;
         recovery.remove(identity);
         if (!isDirty() && !conflict) recoverySources.forEach((source) => recovery.removeUnchanged?.(source));
       }
@@ -944,6 +1012,7 @@
       get phase() { return phase; },
       get status() { return phase; },
       get dirty() { return isDirty(); },
+      get recoveryFailed() { return recoveryFailed; },
       get saving() { return Boolean(activeIntent); },
       get conflict() { return stateSnapshot().conflict; },
       getState: stateSnapshot,
@@ -972,19 +1041,16 @@
     return Object.freeze(session);
   }
 
-  function clearAllDraftRecoveryRecords(storage = getDefaultStorage()) {
-    const recoveryStore = createDraftRecoveryStore({ storage });
-    const records = recoveryStore.enumerate({ prune: true });
-    records.forEach((record) => recoveryStore.remove(record.key));
-    return records.length;
-  }
-
   const registry = globalThis[APP_MODULES_KEY];
   registry.register("editor-session", (app) => {
     Object.assign(app.api, {
       createEditorSession,
       createDraftRecoveryStore,
-      clearAllDraftRecoveryRecords,
+      hasTemporaryDrafts: () => temporaryDrafts.size > 0,
+      watchTemporaryDrafts(listener) {
+        onTemporaryChange = listener;
+        listener(temporaryDrafts.size > 0);
+      },
       editorSessionPhases: SESSION_PHASES,
     });
   });

@@ -150,7 +150,7 @@ globalThis[Symbol.for("nook.app.modules")].register("offline", (app) => {
     const secondaryDirty = typeof api.hasUnsavedSecondaryChanges === "function"
       ? api.hasUnsavedSecondaryChanges()
       : ui.secondaryNoteDirty;
-    return Boolean(primaryDirty || secondaryDirty);
+    return Boolean(primaryDirty || secondaryDirty || api.hasTemporaryDrafts());
   }
 
   function showWaitingServiceWorker(worker) {

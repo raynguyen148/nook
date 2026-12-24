@@ -1361,8 +1361,8 @@ dialog:not([open]),
   #note-dialog form { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
   #note-dialog .dialog-header {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
-    min-height: calc(3.5rem + env(safe-area-inset-top));
-    padding: calc(var(--space-2) + env(safe-area-inset-top)) max(var(--space-2), env(safe-area-inset-right)) var(--space-2) max(var(--space-2), env(safe-area-inset-left));
+    /* Header controls share the document's gutter and one 44px row height. */
+    padding: calc(var(--space-2-5) + env(safe-area-inset-top)) max(var(--mobile-gutter), env(safe-area-inset-right)) var(--space-2-5) max(var(--mobile-gutter), env(safe-area-inset-left));
     border-bottom: 1px solid var(--border-subtle);
     background: var(--surface-panel);
     border-radius: 0;
@@ -1423,28 +1423,37 @@ dialog:not([open]),
   }
   #note-dialog .note-editor-modes {
     display: inline-flex;
+    box-sizing: border-box;
+    height: 44px;
     align-items: center;
     background: var(--surface-muted);
-    padding: 0.2rem;
+    padding: 0.125rem;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border-subtle);
     gap: var(--space-0-5);
   }
   #note-dialog .note-editor-mode__button {
+    position: relative;
     border: none;
     background: transparent;
     font-size: var(--font-size-label);
     font-weight: var(--font-weight-semibold);
     color: var(--text-muted);
     min-width: 44px;
-    min-height: 44px;
-    padding: 0.25rem 0.85rem;
+    height: 38px;
+    padding: 0 0.85rem;
     border-radius: var(--radius-pill);
     cursor: pointer;
     line-height: 1.25;
     transition: background var(--motion-duration-micro) var(--motion-ease-out),
                 color var(--motion-duration-micro) var(--motion-ease-out),
                 box-shadow var(--motion-duration-micro) var(--motion-ease-out);
+  }
+  /* Keep a 44px touch target inside the shorter visible segment. */
+  #note-dialog .note-editor-mode__button::after {
+    content: "";
+    position: absolute;
+    inset: -3px 0;
   }
   #note-dialog .note-editor-mode__button[aria-pressed="true"] {
     background: var(--surface-panel);
@@ -1457,13 +1466,14 @@ dialog:not([open]),
   #note-dialog .detail-commandbar__info {
     display: flex;
     align-items: center;
-    justify-content: center;
-    margin-inline: auto;
-    flex: 0 1 auto;
+    justify-content: flex-end;
+    margin-inline: 0 var(--space-1);
+    flex: 1 1 0;
     min-width: 0;
   }
   #note-dialog .note-save-status {
     display: inline-flex;
+    max-width: 100%;
     align-items: center;
     gap: var(--space-1-5);
     height: 28px;
@@ -1565,6 +1575,19 @@ dialog:not([open]),
     background: rgba(245, 158, 11, 0.12);
     border-color: rgba(245, 158, 11, 0.25);
   }
+  /* The status reads as quiet text beside the mode switch; only a failed save keeps its tinted badge. */
+  html #note-dialog .dialog-header .note-save-status:not(.is-error) {
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  html[data-theme="study"] #note-dialog .note-save-status.is-saved { color: var(--study-accent-dark); }
+  html[data-theme="study"] #note-dialog .note-save-status.is-new { color: var(--study-text); }
+  html[data-theme="study"] #note-dialog .note-save-status.is-dirty { color: var(--study-ink); }
+  html[data-theme="study"] #note-dialog .note-save-status.is-error { color: var(--study-danger); background: var(--study-danger-wash); }
+  html[data-theme="retro"] #note-dialog .note-save-status.is-dirty { color: var(--retro-warning); }
+  html:is([data-theme="dark"], [data-theme="midnight"], [data-theme="aurora"]) #note-dialog .note-save-status.is-error { color: var(--status-error-text); }
   @keyframes mobile-save-spin {
     from { transform: rotate(0deg); }
     to { transform: rotate(360deg); }
@@ -3092,6 +3115,9 @@ dialog:not([open]),
     box-shadow: var(--retro-shadow-press);
   }
   html[data-theme="retro"] .mobile-type-chip.is-active .mobile-type-chip__count { color: inherit; }
+  html[data-theme="retro"] #note-dialog .dialog-header {
+    padding-top: calc(var(--space-2-5) + var(--retro-stripe-height) + env(safe-area-inset-top));
+  }
   html[data-theme="retro"] #note-dialog .note-editor-modes {
     border: var(--retro-border-width) solid var(--retro-border-strong);
     border-radius: var(--retro-radius-control);
@@ -3105,14 +3131,25 @@ dialog:not([open]),
   }
 }
 
+/* Phones pair navigation with actions, then save status with the mode switch. */
+@media (max-width: 559px) {
+  #note-dialog .note-editor-commandbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-3);
+  }
+  #note-dialog .note-editor-commandbar .note-navigation { grid-area: 1 / 1; justify-self: start; }
+  #note-dialog .note-editor-commandbar .mobile-editor-actions { grid-area: 1 / 2; justify-self: end; }
+  #note-dialog .note-editor-commandbar .detail-commandbar__info { grid-area: 2 / 1; justify-content: flex-start; margin-inline: 0; }
+  #note-dialog .note-editor-commandbar .note-editor-commandbar__actions { grid-area: 2 / 2; }
+}
+
 @media (max-width: 360px) {
   #mobile-filter-dialog .filter-navigation,
   #mobile-filter-dialog .type-filter-list { grid-template-columns: minmax(0, 1fr); }
   #organize-dialog .organize-panel__summary { display: grid; gap: var(--space-1-5); }
   #organize-dialog .organize-panel__count { justify-self: start; }
   #organize-dialog .management-toolbar .button { padding-inline: 0.625rem; }
-  #note-dialog .note-save-status { padding: 0 0.45rem; }
-  #note-dialog .note-save-status__label { display: none; }
 }
 
 

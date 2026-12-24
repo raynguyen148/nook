@@ -9,6 +9,7 @@
   const MUTATION_META_KEY = "last-library-mutation-v1";
   const FALLBACK_TYPE_ID = "type-general";
   const MAX_RECORDS_PER_IMPORT = 10000;
+  const MAX_BACKUP_BYTES = 100 * 1024 * 1024;
   const MAX_TITLE_LENGTH = 160;
   const MAX_NAME_LENGTH = 48;
   const MAX_CONTENT_LENGTH = 50000;
@@ -339,11 +340,15 @@
     return { count: attachments.length, bytes: attachments.reduce((total, item) => total + item.bytes.length, 0) };
   }
 
-  function writeImageTotals(stores, attachments) {
+  function checkImageTotals(attachments) {
     const totals = imageTotals(attachments);
     if (totals.count > MAX_RECORDS_PER_IMPORT) throw new Error("Local images exceed the 10,000-image limit.");
     if (totals.bytes > MAX_IMAGE_LIBRARY_BYTES) throw new Error("Local images exceed 50 MB. Remove unused images before adding more.");
-    stores.meta.put({ key: IMAGE_TOTALS_KEY, value: totals });
+    return totals;
+  }
+
+  function writeImageTotals(stores, attachments) {
+    stores.meta.put({ key: IMAGE_TOTALS_KEY, value: checkImageTotals(attachments) });
   }
 
   async function addAttachment(file) {
@@ -464,7 +469,8 @@
         throw new Error("A backup image is invalid or exceeds 10 MB.");
       }
       const binary = globalThis.atob(item.data);
-      const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
       if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) throw new Error("A backup image exceeds 10 MB or is empty.");
       total += bytes.length;
       if (total > MAX_IMAGE_LIBRARY_BYTES) throw new Error("Backup images exceed 50 MB.");
@@ -473,7 +479,7 @@
       return { id: item.id, bytes, mimeType, name: String(item.name || "Image").slice(0, 160),
         createdAt: normalizeDate(item.createdAt, nowIso()), protectedUntil: 0 };
     });
-    uniqueIds(attachments, "Image");
+    uniqueIds(attachments.map(({ id }) => id), "Image");
     return attachments;
   }
 
@@ -495,6 +501,20 @@
     const content = (value) => value.replace(/nook-asset:([a-zA-Z0-9_-]{1,100})(?![a-zA-Z0-9_-])/g,
       (reference, id) => mapping.has(id) ? `nook-asset:${mapping.get(id)}` : reference);
     return { additions, content, ids: new Set(mapping.values()) };
+  }
+
+  // A replacement ID can be longer than the original. Validate the final
+  // records before writing so a later import cannot reject or trim them.
+  function checkMappedContent(notes, versions) {
+    const bytesByNote = new Map();
+    for (const note of notes) normalizeContent(note.content);
+    for (const version of versions) {
+      const bytes = (bytesByNote.get(version.noteId) || 0) + utf8ByteLength(normalizeContent(version.content));
+      if (bytes > HISTORY_MAX_CONTENT_BYTES) {
+        throw new Error("Remapping image references would exceed the history size limit. No changes were made.");
+      }
+      bytesByNote.set(version.noteId, bytes);
+    }
   }
 
   function normalizeColor(value, index = 0) {
@@ -709,7 +729,7 @@
     STORE.attachments,
   ];
 
-  async function runAtomicMutation({ read, apply }) {
+  async function runAtomicMutation({ read, apply, expectedMutationId }) {
     const transaction = await beginTransaction(MUTATION_STORE_NAMES, "readwrite");
     return new Promise((resolve, reject) => {
       const stores = {
@@ -728,6 +748,10 @@
 
       function finishApply() {
         try {
+          // Check inside the write transaction, including the first (empty) token.
+          if (expectedMutationId !== undefined && (records.mutation?.value || "") !== expectedMutationId) {
+            throw new Error("The library changed after preview. Nothing was changed by this action. Reopen the dialog to review the latest data.");
+          }
           const outcome = apply(records, stores) || {};
           callbackResult = outcome.result;
           if (outcome.changed !== false) {
@@ -762,6 +786,9 @@
       let readFailed = false;
       try {
         readEntries = read(stores) || [];
+        if (expectedMutationId !== undefined) {
+          readEntries.push({ key: "mutation", request: stores.meta.get(MUTATION_META_KEY) });
+        }
       } catch (error) {
         abortWith(error);
         readEntries = [];
@@ -816,9 +843,10 @@
     return { tracked, state };
   }
 
-  async function mutateLibrary(callback, { readStores = [STORE.notes, STORE.types, STORE.tags, STORE.meta] } = {}) {
+  async function mutateLibrary(callback, { readStores = [STORE.notes, STORE.types, STORE.tags, STORE.meta], expectedMutationId } = {}) {
     const names = [...new Set(readStores)];
     return runAtomicMutation({
+      expectedMutationId,
       read: (stores) => names.map((name) => ({ key: name, request: stores[name].getAll() })),
       apply: (records, stores) => {
         const { tracked, state } = trackStoreWrites(stores);
@@ -873,7 +901,7 @@
 
     if (!raw) return { status: "missing" };
     try {
-      return { status: "valid", data: validateLegacyLibrary(JSON.parse(raw)) };
+      return { status: "valid", snapshot: legacyToSnapshot(JSON.parse(raw)) };
     } catch (error) {
       return { status: "invalid", message: error.message };
     }
@@ -900,6 +928,7 @@
       const safeName = requireTagName(name);
       const key = normalizedName(safeName);
       if (tagByNormalizedName.has(key)) return tagByNormalizedName.get(key);
+      assertCapacity("tags", tags.length, 1);
       const tag = {
         id: newId("tag"),
         name: safeName,
@@ -1144,19 +1173,38 @@
     };
   }
 
-  async function replaceSnapshot(snapshot, source) {
+  function missingImageIds(snapshot) {
+    const available = new Set((snapshot.attachments || []).map(({ id }) => id));
+    const missing = new Set();
+    for (const records of [snapshot.notes, snapshot.noteVersions]) {
+      for (const item of records) {
+        for (const id of attachmentIds(item.content)) if (!available.has(id)) missing.add(id);
+      }
+    }
+    return missing;
+  }
+
+  async function replaceSnapshot(snapshot, source, expectedMutationId) {
     assertSnapshotShape(snapshot);
+    const missing = missingImageIds(snapshot);
     await mutateLibrary((current, stores) => {
       // Replacement removes the prior library, but keeps binary data needed by
       // incoming notes, all-tab recovery, and image insertions still in flight.
       const mapped = mapIncomingAttachments(current.attachments, snapshot.attachments || []);
+      const remap = (item) => ({ ...item, content: mapped.content(item.content) });
+      const notes = snapshot.notes.map(remap);
+      const versions = snapshot.noteVersions.map(remap);
+      checkMappedContent(notes, versions);
+      // A source-only backup may reference bytes still available locally.
+      // Only retain missing IDs actually referenced by a note or its history.
+      for (const id of missing) mapped.ids.add(id);
       const now = Date.now();
       const mayRemoveImages = current.attachments.some((item) => !mapped.ids.has(item.id) && item.protectedUntil <= now);
       const draftIds = mayRemoveImages ? protectedDraftImageIds(current.meta) : new Set();
       const retained = current.attachments.filter((item) => mapped.ids.has(item.id) ||
         draftIds.has(item.id) || item.protectedUntil > now);
       if (imageTotals([...retained, ...mapped.additions]).bytes > MAX_IMAGE_LIBRARY_BYTES) {
-        throw new Error("This backup and images protected for drafts or recent insertions exceed 50 MB. Save or discard recovery drafts, or wait for recent insertions to finish, then try again.");
+        throw new Error("This backup and retained local images exceed 50 MB. Check missing images, recovery drafts and recent insertions before trying again.");
       }
       writeImageTotals(stores, [...retained, ...mapped.additions]);
       const retainedIds = new Set(retained.map((item) => item.id));
@@ -1168,13 +1216,13 @@
       stores.noteVersions.clear();
       snapshot.types.forEach((item) => stores.types.put(item));
       snapshot.tags.forEach((item) => stores.tags.put(item));
-      snapshot.notes.forEach((item) => stores.notes.put({ ...item, content: mapped.content(item.content) }));
-      snapshot.noteVersions.forEach((item) => stores.noteVersions.put({ ...item, content: mapped.content(item.content) }));
+      notes.forEach((item) => stores.notes.put(item));
+      versions.forEach((item) => stores.noteVersions.put(item));
       stores.meta.put({
         key: BOOTSTRAP_META_KEY,
         value: { source, completedAt: nowIso() },
       });
-    }, { readStores: [STORE.attachments, STORE.meta] });
+    }, { readStores: [STORE.attachments, STORE.meta], expectedMutationId });
   }
 
   function shouldKeepTagCandidate(candidate, existing) {
@@ -1255,7 +1303,7 @@
     let notice = "";
 
     if (legacy.status === "valid") {
-      initialSnapshot = legacyToSnapshot(legacy.data);
+      initialSnapshot = legacy.snapshot;
       initialMetadata = { source: "legacy-localstorage", completedAt: nowIso() };
     } else {
       const createdAt = nowIso();
@@ -1307,6 +1355,10 @@
   }
 
   function commitNoteMutation(existing, changes, history, stores) {
+    const revision = requireRevision(existing.revision);
+    if (revision === Number.MAX_SAFE_INTEGER) {
+      throw new Error("This note has reached its revision limit. Export a backup and copy your changes into a new note.");
+    }
     const timestamp = nowIso();
     const archived = historySnapshot(existing, timestamp);
     stores.noteVersions.put(archived);
@@ -1316,14 +1368,20 @@
       ...existing,
       ...changes,
       tagIds: changes.tagIds ? [...changes.tagIds] : [...existing.tagIds],
-      revision: normalizeRevision(existing.revision) + 1,
+      revision: revision + 1,
       updatedAt: timestamp,
     });
     stores.notes.put(next);
     return next;
   }
 
-  async function mutateNote(id, mutate, expectedRevision = null) {
+  function matchesNoteSnapshot(note, snapshot) {
+    return sameEditorFields(note, snapshot) &&
+      (snapshot.isPinned === undefined || note.isPinned === snapshot.isPinned) &&
+      (snapshot.deletedAt === undefined || note.deletedAt === snapshot.deletedAt);
+  }
+
+  async function mutateNote(id, mutate, { expectedRevision, expectedSnapshot } = {}) {
     const noteId = requireId(id, "Note");
     const expected = validateExpectedRevision(expectedRevision);
     return runAtomicMutation({
@@ -1340,8 +1398,9 @@
           if (expected != null) throw createNoteConflictError(null);
           throw new Error("This note no longer exists.");
         }
-        if (expected != null && existing.revision !== expected) {
-          throw createNoteConflictError(existing);
+        if ((expected != null && existing.revision !== expected) ||
+          (expectedSnapshot && !matchesNoteSnapshot(existing, expectedSnapshot))) {
+          throw new Error("This note changed elsewhere. Review the latest note and try again.");
         }
         const changes = mutate(existing);
         if (!changes) return { result: existing, changed: false };
@@ -1371,6 +1430,7 @@
           { key: "existing", request: editingId ? stores.notes.get(editingId) : null },
           { key: "type", request: stores.types.get(typeId) },
         ];
+        if (!editingId) entries.push({ key: "noteCount", request: stores.notes.count() });
         tagIds.forEach((tagId, index) => {
           entries.push({ key: `tag-${index}`, request: stores.tags.get(tagId) });
         });
@@ -1418,6 +1478,7 @@
           return { result: commitNoteMutation(existing, candidate, history, stores) };
         }
 
+        assertCapacity("notes", records.noteCount, 1);
         const note = normalizeNoteRecord(candidate);
         stores.notes.put(note);
         return { result: note };
@@ -1425,17 +1486,18 @@
     });
   }
 
-  async function deleteNote(id) {
-    await mutateNote(id, (existing) => existing.deletedAt ? null : { deletedAt: nowIso() });
+  async function deleteNote(id, options) {
+    return mutateNote(id, (existing) => existing.deletedAt ? null : { deletedAt: nowIso() }, options);
   }
 
-  async function restoreNote(id) {
-    return mutateNote(id, (existing) => existing.deletedAt ? { deletedAt: null } : null);
+  async function restoreNote(id, options) {
+    return mutateNote(id, (existing) => existing.deletedAt ? { deletedAt: null } : null, options);
   }
 
-  async function permanentlyDeleteNote(id) {
+  async function permanentlyDeleteNote(id, { expectedMutationId } = {}) {
     const noteId = requireId(id, "Note");
     await runAtomicMutation({
+      expectedMutationId,
       read: (stores) => [
         { key: "existing", request: stores.notes.get(noteId) },
         { key: "history", request: stores.noteVersions.index("by-note-id").getAll(noteId) },
@@ -1451,7 +1513,7 @@
     });
   }
 
-  async function emptyTrash() {
+  async function emptyTrash({ expectedMutationId } = {}) {
     return mutateLibrary((snapshot, stores) => {
       const trashedNotes = snapshot.notes.filter((note) => note.deletedAt);
       const trashedIds = new Set(trashedNotes.map(({ id }) => id));
@@ -1460,12 +1522,12 @@
         .filter(({ noteId }) => trashedIds.has(noteId))
         .forEach(({ id }) => stores.noteVersions.delete(id));
       return trashedNotes.length;
-    }, { readStores: [STORE.notes, STORE.noteVersions] });
+    }, { readStores: [STORE.notes, STORE.noteVersions], expectedMutationId });
   }
 
-  async function setNotePinned(id, isPinned) {
+  async function setNotePinned(id, isPinned, options) {
     if (typeof isPinned !== "boolean") throw new Error("Note pin state is invalid.");
-    return mutateNote(id, (existing) => existing.isPinned === isPinned ? null : { isPinned });
+    return mutateNote(id, (existing) => existing.isPinned === isPinned ? null : { isPinned }, options);
   }
 
   function sortHistoryVersions(versions) {
@@ -1496,11 +1558,12 @@
     return result ? normalizeHistoryRecord(result) : null;
   }
 
-  async function restoreNoteVersion(id, revision, { expectedRevision = null } = {}) {
+  async function restoreNoteVersion(id, revision, { expectedRevision = null, expectedMutationId } = {}) {
     const noteId = requireId(id, "Note");
     const targetRevision = requireRevision(revision, "Note history revision");
     const expected = validateExpectedRevision(expectedRevision);
     return runAtomicMutation({
+      expectedMutationId,
       read: (stores) => {
         const entries = [
           { key: "existing", request: stores.notes.get(noteId) },
@@ -1548,6 +1611,7 @@
     const name = requireText(input.name, "Note type name", MAX_NAME_LENGTH);
     return mutateLibrary((snapshot, stores) => {
       assertNameIsAvailable(snapshot.types, name, "Note type");
+      assertCapacity("types", snapshot.types.length, 1);
       const timestamp = nowIso();
       const type = {
         id: newId("type"),
@@ -1582,7 +1646,7 @@
     }, { readStores: [STORE.types] });
   }
 
-  async function deleteType(id) {
+  async function deleteType(id, { expectedMutationId } = {}) {
     const typeId = requireId(id, "Note type");
     if (typeId === FALLBACK_TYPE_ID) {
       throw new Error("The fallback note type cannot be deleted.");
@@ -1598,7 +1662,7 @@
       );
       stores.types.delete(typeId);
       return affectedNotes.length;
-    }, { readStores: [STORE.notes, STORE.types, STORE.noteVersions] });
+    }, { readStores: [STORE.notes, STORE.types, STORE.noteVersions], expectedMutationId });
   }
 
   async function addTag(input, { reuseExisting = false } = {}) {
@@ -1607,6 +1671,7 @@
       const existing = snapshot.tags.find((tag) => tag.normalizedName === normalizedName(name));
       if (reuseExisting && existing) return existing;
       assertNameIsAvailable(snapshot.tags, name, "Tag");
+      assertCapacity("tags", snapshot.tags.length, 1);
       const timestamp = nowIso();
       const tag = {
         id: newId("tag"),
@@ -1638,7 +1703,7 @@
     }, { readStores: [STORE.tags] });
   }
 
-  async function deleteTag(id) {
+  async function deleteTag(id, { expectedMutationId } = {}) {
     const tagId = requireId(id, "Tag");
     return mutateLibrary((snapshot, stores) => {
       if (!snapshot.tags.some(({ id: itemId }) => itemId === tagId)) {
@@ -1656,21 +1721,40 @@
       );
       stores.tags.delete(tagId);
       return affectedNotes.length;
-    }, { readStores: [STORE.notes, STORE.tags, STORE.noteVersions] });
+    }, { readStores: [STORE.notes, STORE.tags, STORE.noteVersions], expectedMutationId });
   }
 
-  async function buildExport({ noteIds = null } = {}) {
+  async function buildExportFile({ noteIds = null, selection = null } = {}) {
     const snapshot = await getSnapshot({ includeHistory: true, includeAttachments: true });
+    if (selection !== null) {
+      const notes = new Map(snapshot.notes.map((note) => [note.id, note]));
+      noteIds = validateSelection(selection);
+      noteIds.forEach((id, index) => assertSelectedNote(notes.get(id), selection[index]));
+    }
     if (noteIds !== null) {
       const ids = new Set(noteIds.map((id) => requireId(id, "Note")));
       snapshot.notes = snapshot.notes.filter((note) => ids.has(note.id));
       if (snapshot.notes.length !== ids.size) throw new Error("Some selected notes no longer exist. Select them again.");
       snapshot.noteVersions = snapshot.noteVersions.filter((version) => ids.has(version.noteId));
+      // Older migrations could create an oversized catalog. Allow a rescue
+      // export of the tags needed by this selection, including its history.
+      if (snapshot.tags.length > MAX_RECORDS_PER_IMPORT) {
+        const used = new Set();
+        for (const item of [...snapshot.notes, ...snapshot.noteVersions]) {
+          for (const id of item.tagIds) used.add(id);
+        }
+        snapshot.tags = snapshot.tags.filter(({ id }) => used.has(id));
+      }
+    }
+    for (const name of ["notes", "types", "tags"]) {
+      if (snapshot[name].length > MAX_RECORDS_PER_IMPORT) {
+        throw new Error(`This backup exceeds 10,000 ${name}. Export smaller selections or reduce the catalog first.`);
+      }
     }
     const referenced = new Set([...snapshot.notes, ...snapshot.noteVersions].flatMap((note) => attachmentIds(note.content)));
     const attachments = snapshot.attachments.filter((item) => referenced.has(item.id));
     const available = new Set(attachments.map((item) => item.id));
-    return {
+    const backup = {
       format: "personal-notes-backup",
       schemaVersion: 4,
       exportedAt: nowIso(),
@@ -1685,11 +1769,26 @@
         missingAttachments: [...referenced].filter((id) => !available.has(id)),
       },
     };
+    // Check the exact UTF-8 file the browser will download, including escaped
+    // characters and Base64. Never report an unusable file as a backup.
+    const blob = new Blob([JSON.stringify(backup)], { type: "application/json" });
+    if (blob.size > MAX_BACKUP_BYTES) {
+      throw new Error("Backup exceeds 100 MiB. Export smaller selections and merge each file when restoring.");
+    }
+    const inspection = inspectBackup(backup);
+    if (inspection.counts.noteVersions !== snapshot.noteVersions.length) {
+      throw new Error("Restoring this backup would drop saved versions. Your library was left unchanged.");
+    }
+    return { backup, blob };
   }
 
-  async function importBackup(value) {
+  async function buildExport(options) {
+    return (await buildExportFile(options)).backup;
+  }
+
+  async function importBackup(value, { expectedMutationId } = {}) {
     const parsed = parseBackup(value);
-    await replaceSnapshot(parsed.snapshot, `import-${parsed.format}`);
+    await replaceSnapshot(parsed.snapshot, `import-${parsed.format}`, expectedMutationId);
     return { ...parsed, counts: {
       notes: parsed.snapshot.notes.length,
       types: parsed.snapshot.types.length,
@@ -1699,12 +1798,34 @@
     } };
   }
 
+  function assertCapacity(name, current, added) {
+    if (added && current + added > MAX_RECORDS_PER_IMPORT) {
+      throw new Error(`The library limit is 10,000 ${name}. Export a backup and free space before adding more.`);
+    }
+  }
+
   function assertImportCapacity(snapshot, additions) {
     for (const name of ["notes", "types", "tags"]) {
-      if (snapshot[name].length + additions[name].length > MAX_RECORDS_PER_IMPORT) {
-        throw new Error(`This import would exceed ${MAX_RECORDS_PER_IMPORT} ${name}. Export or reduce the selection first.`);
-      }
+      assertCapacity(name, snapshot[name].length, additions[name].length);
     }
+  }
+
+  function mergeNeedsHistory(snapshot) {
+    return Boolean(snapshot.noteVersions.length || snapshot.attachments?.length ||
+      snapshot.tags.length || snapshot.types.some((type) => type.id !== FALLBACK_TYPE_ID));
+  }
+
+  // Deleted catalog entries get fresh placeholder IDs on import. Compare
+  // their absence, keeping the number of missing tags significant.
+  function sameArchivedFields(local, incoming, typeIds, tagIds) {
+    const type = (id) => typeIds.has(id) ? id : null;
+    const tags = (ids) => ids.filter((id) => tagIds.has(id));
+    return local.title === incoming.title && local.content === incoming.content &&
+      local.isPinned === incoming.isPinned && local.deletedAt === incoming.deletedAt &&
+      local.createdAt === incoming.createdAt && local.updatedAt === incoming.updatedAt &&
+      local.archivedAt === incoming.archivedAt &&
+      type(local.typeId) === type(incoming.typeId) && local.tagIds.length === incoming.tagIds.length &&
+      sameIdSet(tags(local.tagIds), tags(incoming.tagIds));
   }
 
   // Merge only adds records. An ID collision is kept locally or imported under
@@ -1718,6 +1839,12 @@
     for (const [name, mapping, prefix] of [["types", typeMap, "type"], ["tags", tagMap, "tag"]]) {
       const byName = new Map(current[name].map((item) => [item.normalizedName, item]));
       const usedIds = new Set(current[name].map((item) => item.id));
+      // A deleted catalog ID can still belong to a local archived version.
+      // Reusing it would silently change what that version can restore.
+      for (const version of current.noteVersions) {
+        if (name === "types") usedIds.add(version.typeId);
+        else version.tagIds.forEach((id) => usedIds.add(id));
+      }
       incoming[name].forEach((item) => {
         const match = name === "types" && item.id === FALLBACK_TYPE_ID
           ? current.types.find((type) => type.id === FALLBACK_TYPE_ID)
@@ -1730,15 +1857,44 @@
     }
     const existingNotes = new Map(current.notes.map((note) => [note.id, normalizeNoteRecord(note)]));
     const usedNoteIds = new Set([...existingNotes.keys(), ...incoming.notes.map((note) => note.id)]);
-    const noteMap = new Map();
+    const typeIds = new Set([...current.types, ...additions.types].map((item) => item.id));
+    const tagIds = new Set([...current.tags, ...additions.tags].map((item) => item.id));
+    const localVersions = new Map(current.noteVersions.map((item) => [item.id, item]));
+    const incomingVersions = new Map();
+    const missingTypeMap = new Map();
+    const missingTagMap = new Map();
+    function mapHistoricalId(id, mapping, missing, prefix) {
+      if (mapping.has(id)) return mapping.get(id);
+      if (!missing.has(id)) missing.set(id, newId(prefix));
+      return missing.get(id);
+    }
+    for (const version of incoming.noteVersions) {
+      const versions = incomingVersions.get(version.noteId) || [];
+      versions.push({
+        ...version, content: mappedImages.content(version.content),
+        typeId: mapHistoricalId(version.typeId, typeMap, missingTypeMap, "missing-type"),
+        tagIds: version.tagIds.map((id) => mapHistoricalId(id, tagMap, missingTagMap, "missing-tag")),
+      });
+      incomingVersions.set(version.noteId, versions);
+    }
+    const identicalIds = new Set();
     const rows = [];
-    const counts = { added: 0, copied: 0, skipped: 0, identical: 0 };
+    const counts = { added: 0, copied: 0, skipped: 0, identical: 0, historyConflicts: 0 };
     incoming.notes.forEach((note) => {
       const mapped = { ...note, content: mappedImages.content(note.content), typeId: typeMap.get(note.typeId), tagIds: note.tagIds.map((id) => tagMap.get(id)) };
       const existing = existingNotes.get(note.id);
+      const versions = incomingVersions.get(note.id) || [];
+      const sameCurrent = existing && matchesNoteSnapshot(existing, mapped);
+      // Extra local revisions are safe to keep, including for pre-history files.
+      const historyConflict = Boolean(sameCurrent && versions.some((version) => {
+        const local = localVersions.get(version.id);
+        return !local || !sameArchivedFields(local, version, typeIds, tagIds);
+      }));
+      if (historyConflict) counts.historyConflicts += 1;
       let status = "add";
-      if (existing && sameEditorFields(existing, mapped) && existing.isPinned === mapped.isPinned && existing.deletedAt === mapped.deletedAt) {
+      if (sameCurrent && !historyConflict) {
         status = "identical";
+        identicalIds.add(note.id);
         counts.identical += 1;
       } else if (existing && conflictPolicy === "skip") {
         status = "skip";
@@ -1750,55 +1906,57 @@
           counts.copied += 1;
         } else counts.added += 1;
         usedNoteIds.add(mapped.id);
-        noteMap.set(note.id, mapped.id);
         additions.notes.push(mapped);
+        for (const version of versions) {
+          additions.noteVersions.push({ ...version, noteId: mapped.id, id: versionId(mapped.id, version.revision) });
+        }
       }
-      rows.push({ title: note.title, status });
+      rows.push({ title: note.title, status, historyConflict });
     });
-    const missingTypeMap = new Map();
-    const missingTagMap = new Map();
-    function mapHistoricalId(id, mapping, missing, prefix) {
-      if (mapping.has(id)) return mapping.get(id);
-      if (!missing.has(id)) missing.set(id, newId(prefix));
-      return missing.get(id);
-    }
-    incoming.noteVersions.forEach((version) => {
-      const noteId = noteMap.get(version.noteId);
-      if (!noteId) return;
-      additions.noteVersions.push({
-        ...version, content: mappedImages.content(version.content), noteId, id: versionId(noteId, version.revision),
-        typeId: mapHistoricalId(version.typeId, typeMap, missingTypeMap, "missing-type"),
-        tagIds: version.tagIds.map((id) => mapHistoricalId(id, tagMap, missingTagMap, "missing-tag")),
-      });
-    });
+    checkMappedContent(additions.notes, additions.noteVersions);
     const needed = new Set([...additions.notes, ...additions.noteVersions].flatMap((note) => attachmentIds(note.content)));
+    // An identical note may have lost its image bytes. Repair only IDs still
+    // referenced locally, without importing skipped notes or replacing history.
+    const repaired = new Set();
+    if (mappedImages.additions.length && identicalIds.size) {
+      const available = new Set(mappedImages.additions.map((item) => item.id));
+      function collectMissing(record) {
+        for (const id of attachmentIds(record.content)) {
+          if (available.has(id)) repaired.add(id);
+        }
+      }
+      identicalIds.forEach((id) => collectMissing(existingNotes.get(id)));
+      for (const version of current.noteVersions) {
+        if (identicalIds.has(version.noteId)) collectMissing(version);
+      }
+      repaired.forEach((id) => needed.add(id));
+    }
+    counts.repairedImages = repaired.size;
     additions.attachments = mappedImages.additions.filter((item) => needed.has(item.id));
-    if (imageTotals([...(current.attachments || []), ...additions.attachments]).bytes > MAX_IMAGE_LIBRARY_BYTES) throw new Error("Local images would exceed 50 MB. Remove unused images before importing.");
+    checkImageTotals([...(current.attachments || []), ...additions.attachments]);
     assertImportCapacity(current, additions);
     return { additions, counts, rows };
   }
 
   async function inspectBackupMerge(value, { conflictPolicy = "copy" } = {}) {
     const parsed = parseBackup(value);
-    const current = await getSnapshot({ includeAttachments: true });
+    const current = await getSnapshot({ includeAttachments: true, includeHistory: mergeNeedsHistory(parsed.snapshot) });
     const plan = planBackupMerge(current, parsed.snapshot, conflictPolicy);
     return { counts: plan.counts, rows: plan.rows, mutationId: current.mutationId };
   }
 
   async function mergeBackup(value, { conflictPolicy = "copy", expectedMutationId } = {}) {
     const parsed = parseBackup(value);
+    const readStores = [STORE.notes, STORE.types, STORE.tags, STORE.meta, STORE.attachments];
+    if (mergeNeedsHistory(parsed.snapshot)) readStores.push(STORE.noteVersions);
     return mutateLibrary((current, stores) => {
-      const mutationId = current.meta.find((item) => item.key === MUTATION_META_KEY)?.value || "";
-      if (expectedMutationId !== undefined && mutationId !== expectedMutationId) {
-        throw new Error("The library changed after preview. Inspect the file again before importing.");
-      }
       const plan = planBackupMerge(current, parsed.snapshot, conflictPolicy);
       for (const name of ["types", "tags", "notes", "noteVersions", "attachments"]) {
         plan.additions[name].forEach((item) => stores[name].put(item));
       }
-      writeImageTotals(stores, [...current.attachments, ...plan.additions.attachments]);
+      if (plan.additions.attachments.length) writeImageTotals(stores, [...current.attachments, ...plan.additions.attachments]);
       return plan.counts;
-    }, { readStores: [STORE.notes, STORE.types, STORE.tags, STORE.meta, STORE.attachments] });
+    }, { readStores, expectedMutationId });
   }
 
   function inspectMarkdownFiles(files) {
@@ -1833,7 +1991,7 @@
     });
   }
 
-  async function updateNotesBatch(selection, changes) {
+  function validateSelection(selection) {
     if (!Array.isArray(selection) || !selection.length || selection.length > MAX_RECORDS_PER_IMPORT) throw new Error("Select notes first.");
     const ids = selection.map((item) => requireId(item.id, "Note"));
     uniqueIds(ids, "selected note");
@@ -1841,6 +1999,18 @@
       if (item.expectedRevision == null) throw new Error("Selected notes need their expected revisions.");
       requireRevision(item.expectedRevision);
     });
+    return ids;
+  }
+
+  function assertSelectedNote(note, item) {
+    if (!note || note.revision !== item.expectedRevision ||
+      (item.expectedSnapshot && !matchesNoteSnapshot(note, item.expectedSnapshot))) {
+      throw new Error("A selected note changed elsewhere. Select the notes again; nothing was changed.");
+    }
+  }
+
+  async function updateNotesBatch(selection, changes) {
+    const ids = validateSelection(selection);
     if (!changes || !["type", "add-tag", "remove-tag", "trash", "restore"].includes(changes.action)) throw new Error("Choose a batch action.");
     return runAtomicMutation({
       read: (stores) => {
@@ -1859,10 +2029,8 @@
         if (changes.action.endsWith("tag") && !records.tag) throw new Error("This tag no longer exists.");
         const notes = ids.map((id, index) => {
           const note = records[`note-${index}`];
-          if (!note || note.revision !== selection[index].expectedRevision ||
-            (selection[index].expectedSnapshot && !sameEditorFields(note, selection[index].expectedSnapshot))) {
-            throw new Error("A selected note changed elsewhere. Select the notes again; nothing was changed.");
-          }
+          assertSelectedNote(note, selection[index]);
+          if (changes.action === "restore" && !note.deletedAt) throw new Error("A selected note is no longer in Trash. Select notes again.");
           if (changes.action !== "restore" && note.deletedAt) throw new Error("A selected note is in Trash. Select notes again.");
           return normalizeNoteRecord(note);
         });
@@ -1911,8 +2079,7 @@
       let tag = snapshot.tags.find((item) => item.normalizedName === "daily-note");
       const title = `Daily · ${date}`;
       const dailyId = `note-daily-${date}`;
-      const existing = snapshot.notes.find((note) => note.id === dailyId) ||
-        (tag && snapshot.notes.find((note) => !note.deletedAt && note.title === title && note.tagIds.includes(tag.id)));
+      const existing = snapshot.notes.find((note) => note.id === dailyId);
       if (existing?.deletedAt) throw new Error("This Daily note is in Trash. Restore it before opening today's note.");
       if (existing) return normalizeNoteRecord(existing);
       const timestamp = nowIso();
@@ -1926,10 +2093,11 @@
     });
   }
 
-  async function resetLibrary() {
+  async function resetLibrary({ expectedMutationId, checkDrafts } = {}) {
     const resetAt = nowIso();
     const defaultTypes = createDefaultTypes(resetAt);
     return mutateLibrary((snapshot, stores) => {
+      checkDrafts?.();
       const counts = {
         notes: snapshot.notes.length,
         trashedNotes: snapshot.notes.filter((note) => note.deletedAt).length,
@@ -1950,7 +2118,7 @@
         value: { source: "library-reset", completedAt: resetAt },
       });
       return counts;
-    }, { readStores: [STORE.notes, STORE.types, STORE.tags, STORE.noteVersions, STORE.meta, STORE.attachments] });
+    }, { readStores: [STORE.notes, STORE.types, STORE.tags, STORE.noteVersions, STORE.meta, STORE.attachments], expectedMutationId });
   }
 
   function inspectBackup(value) {
@@ -1964,6 +2132,7 @@
         tags: parsed.snapshot.tags.length,
         noteVersions: parsed.snapshot.noteVersions.length,
         attachments: (parsed.snapshot.attachments || []).length,
+        missingImages: missingImageIds(parsed.snapshot).size,
       },
     };
   }
@@ -1976,6 +2145,7 @@
     MAX_CONTENT_LENGTH,
     MAX_TITLE_LENGTH,
     MAX_IMAGE_BYTES,
+    MAX_BACKUP_BYTES,
     attachmentIds,
     addAttachment,
     validateAttachment,
@@ -2001,6 +2171,7 @@
     updateTag,
     deleteTag,
     buildExport,
+    buildExportFile,
     inspectBackup,
     importBackup,
     inspectBackupMerge,

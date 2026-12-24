@@ -45,7 +45,6 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
 
   const persistFilters = (...args) => api.persistFilters(...args);
   const resetRegularFilters = (...args) => api.resetRegularFilters(...args);
-  const clearStoredNoteDraft = (...args) => api.clearStoredNoteDraft(...args);
   const recordBackupExport = (...args) => api.recordBackupExport(...args);
   const createElement = (...args) => api.createElement(...args);
   const typeFor = (...args) => api.typeFor(...args);
@@ -508,6 +507,7 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
           });
           actions.append(createManagementActionsMenu(remove, type.name));
           remove.addEventListener("click", async () => {
+            const expectedMutationId = library.mutationId;
             const affected = totalUsageCounts.get(type.id) || 0;
             const fallbackType = typeFor(storage.FALLBACK_TYPE_ID);
             const description = affected
@@ -521,7 +521,7 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
             });
             if (!confirmed) return;
             try {
-              await storage.deleteType(type.id);
+              await storage.deleteType(type.id, { expectedMutationId });
               await refreshLibrary({ broadcast: true });
               showToast(affected ? `Type deleted; ${pluralize(affected, "note")} moved to ${fallbackType.name}.` : "Note type deleted.");
             } catch (error) {
@@ -629,6 +629,7 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
         actions.append(edit, createManagementActionsMenu(remove, label));
         edit.addEventListener("click", () => startManagementEdit("tags", tag.id));
         remove.addEventListener("click", async () => {
+          const expectedMutationId = library.mutationId;
           const affected = totalUsageCounts.get(tag.id) || 0;
           const description = affected
             ? `“${label}” will be deleted and removed from ${pluralize(affected, "note")}.`
@@ -641,7 +642,7 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
           });
           if (!confirmed) return;
           try {
-            await storage.deleteTag(tag.id);
+            await storage.deleteTag(tag.id, { expectedMutationId });
             await refreshLibrary({ broadcast: true });
             showToast(affected ? `Tag removed from ${pluralize(affected, "note")}.` : "Tag deleted.");
           } catch (error) {
@@ -713,6 +714,7 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
         ? library.searchIndex.get(note.id)
         : `${note.title}\n${note.content}`.toLocaleLowerCase()];
     }));
+    library.mutationId = snapshot.mutationId;
     library.notes = snapshot.notes;
     library.types = snapshot.types;
     library.tags = snapshot.tags;
@@ -750,6 +752,9 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
     return Boolean(hasUnsavedNoteChanges() || api.hasUnsavedSecondaryChanges?.());
   }
 
+  let deleteLibraryMutationId = "";
+  let draftReset = null;
+
   function openDeleteLibraryDialog() {
     if (elements.deleteLibraryDialog.open || ui.deleteLibraryInFlight) return;
     // Deleting the library also removes recovery copies and images, so an
@@ -758,6 +763,13 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
       showError(new Error("Save or close unfinished editor drafts before deleting all data."));
       return;
     }
+    try {
+      draftReset = api.prepareDraftReset();
+    } catch (error) {
+      showError(error, "Could not check recovery drafts.");
+      return;
+    }
+    deleteLibraryMutationId = library.mutationId;
     const noteCount = library.notes.length;
     const trashCount = library.notes.filter(isDeletedNote).length;
     const trashDetail = trashCount ? `, including ${pluralize(trashCount, "note")} in Trash,` : "";
@@ -781,6 +793,7 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
   }
 
   function finishDeleteLibraryClose() {
+    draftReset = null;
     const invoker = ui.deleteLibraryInvoker;
     ui.deleteLibraryInvoker = null;
     ui.deleteLibraryBackupInFlight = false;
@@ -798,9 +811,13 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
     elements.deleteLibraryBackup.textContent = "Exporting…";
     syncDeleteLibraryConfirmation();
     const backup = await exportLibrary();
-    if (backup) {
+    if (backup?.data.missingAttachments.length) {
+      elements.deleteLibraryBackupStatus.textContent = "This backup is missing images. Check your files before deleting anything.";
+    } else if (backup) {
       elements.deleteLibraryBackupStatus.textContent =
         `Browser download requested for ${pluralize(backup.data.notes.length, "note")}. Confirm the file appears in Downloads before deleting data.`;
+    } else {
+      elements.deleteLibraryBackupStatus.textContent = "No backup was downloaded. Resolve the export issue before deleting data.";
     }
     ui.deleteLibraryBackupInFlight = false;
     elements.deleteLibraryBackup.textContent = "Export backup";
@@ -808,7 +825,7 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
   }
 
   async function deleteLibraryData() {
-    if (elements.deleteLibraryConfirmation.value.trim() !== "DELETE" || ui.deleteLibraryInFlight) return;
+    if (!draftReset || elements.deleteLibraryConfirmation.value.trim() !== "DELETE" || ui.deleteLibraryInFlight) return;
     if (hasUnsavedEditorDrafts()) {
       showError(new Error("An editor changed while confirming. Save or close it before deleting all data."));
       return;
@@ -816,9 +833,10 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
     ui.deleteLibraryInFlight = true;
     syncDeleteLibraryConfirmation();
     try {
-      const counts = await storage.resetLibrary();
-      clearStoredNoteDraft();
-      api.clearAllDraftRecoveryRecords?.();
+      const { check, cleanup } = draftReset;
+      const counts = await storage.resetLibrary({ expectedMutationId: deleteLibraryMutationId, checkDrafts: check });
+      const draftsCleared = cleanup();
+      api.syncDraftRecoveryIndicator();
       resetRegularFilters();
       ui.trashOnly = false;
       ui.selectedNoteTagIds.clear();
@@ -832,7 +850,11 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
       resetToFirstPage();
       await refreshLibrary({ broadcast: true });
       elements.deleteLibraryDialog.close("deleted");
-      showToast(`Deleted ${pluralize(counts.notes, "note")} and ${pluralize(counts.tags, "tag")}.`);
+      if (draftsCleared) {
+        showToast(`Deleted ${pluralize(counts.notes, "note")} and ${pluralize(counts.tags, "tag")}.`);
+      } else {
+        showToast("Library deleted. Some drafts may remain. Check Draft Recovery.", "error");
+      }
     } catch (error) {
       ui.deleteLibraryInFlight = false;
       syncDeleteLibraryConfirmation();
@@ -878,8 +900,7 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
     }
   }
 
-  function downloadExport(data, { selection = false } = {}) {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  function downloadExport(blob, { selection = false } = {}) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     const date = new Date().toISOString().slice(0, 10);
@@ -928,11 +949,14 @@ globalThis[Symbol.for("nook.app.modules")].register("organize", (app) => {
 
   async function exportLibrary() {
     try {
-      const backup = await storage.buildExport();
-      downloadExport(backup);
-      recordBackupExport();
-      showToast(`Backup prepared with ${pluralize(backup.data.notes.length, "note")}; browser download requested.`);
-      if (backup.data.missingAttachments.length) showToast("Some image references are unavailable. Their Markdown is included; the missing image files are not.", "error");
+      const { backup, blob } = await storage.buildExportFile();
+      downloadExport(blob);
+      if (backup.data.missingAttachments.length) {
+        showToast("Download requested with missing images. Only their Markdown references are included.", "error");
+      } else {
+        recordBackupExport();
+        showToast(`Backup prepared with ${pluralize(backup.data.notes.length, "note")}. Browser download requested.`);
+      }
       return backup;
     } catch (error) {
       showError(error, "We could not export this backup.");

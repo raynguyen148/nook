@@ -47,6 +47,17 @@
     margin-inline: auto;
   }
 
+  /* A narrowed note keeps one command row; hidden labels retain their accessible names and tooltips. */
+  .note-detail-workspace.is-compact .note-editor-commandbar__actions .note-editor-mode__label {
+    display: none;
+  }
+
+  .note-detail-workspace.is-compact .note-editor-commandbar__actions .note-editor-mode__button {
+    width: 1.9rem;
+    min-width: 1.9rem;
+    padding-inline: 0;
+  }
+
   .note-window-resize {
     --note-window-hit-width: 1.25rem;
     display: block;

@@ -103,6 +103,27 @@ test("an unindented thematic break ends the list instead of becoming a setext he
   assert.equal(render("* a\n* * *\nafter"), "<ul><li><p>a</p></li></ul><hr></hr><p>after</p>");
 });
 
+test("a dash divider below bold or multi-line text does not turn the last line into a heading", () => {
+  assert.equal(
+    render("**a**\n**b**\n**c**\n---\n\n2. d"),
+    "<p><strong>a</strong><br></br><strong>b</strong><br></br><strong>c</strong></p><hr></hr><ol><li><p>d</p></li></ol>",
+  );
+  assert.equal(render("a\nb\n---\nafter"), "<p>a<br></br>b</p><hr></hr><p>after</p>");
+  assert.equal(render("**a**\n---"), "<p><strong>a</strong></p><hr></hr>");
+  assert.equal(render("__a__\n---"), "<p><strong>a</strong></p><hr></hr>");
+  assert.equal(render("***a***\n---"), "<p><em><strong>a</strong></em></p><hr></hr>");
+  assert.equal(render("- **a**\n  **b**\n  ---"), "<ul><li><p><strong>a</strong><br></br><strong>b</strong></p><hr></hr></li></ul>");
+  assert.equal(render("> **a**\n> ---"), "<blockquote><p><strong>a</strong></p><hr></hr></blockquote>");
+});
+
+test("single-line setext headings keep working", () => {
+  assert.equal(render("Title\n---"), "<h2>Title</h2>");
+  assert.equal(render("Title\n==="), "<h1>Title</h1>");
+  assert.equal(render("**Title**\n==="), "<h1><strong>Title</strong></h1>");
+  assert.equal(render("**Part** one\n---"), "<h2><strong>Part</strong> one</h2>");
+  assert.equal(render("**a** and **b**\n---"), "<h2><strong>a</strong> and <strong>b</strong></h2>");
+});
+
 test("unindented headings, blockquotes, fences, and details end the list", () => {
   assert.equal(render("- a\n## Heading"), "<ul><li><p>a</p></li></ul><h2>Heading</h2>");
   assert.equal(render("- a\n  - b\n> c"), "<ul><li><p>a</p><ul><li><p>b</p></li></ul></li></ul><blockquote><p>c</p></blockquote>");

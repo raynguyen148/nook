@@ -9,6 +9,7 @@ globalThis[Symbol.for("nook.app.modules")].register("events", (app) => {
     NOTE_PREVIEW_LINES_STORAGE_KEY,
     NOTE_DETAIL_FONT_SIZE_DEFAULT,
     NOTE_DETAIL_FONT_SIZE_STORAGE_KEY,
+    CODE_WRAP_STORAGE_KEY,
     MOTION,
     THEME_STORAGE_KEY,
     THEMES,
@@ -56,6 +57,8 @@ globalThis[Symbol.for("nook.app.modules")].register("events", (app) => {
     setNotePreviewLines,
     syncNoteDetailFontSizeUI,
     setNoteDetailFontSize,
+    syncCodeWrapUI,
+    setCodeWrap,
     handleNoteFontSizeClick,
     positionNoteFontSizePopover,
     closeNoteFontSizePopover,
@@ -228,6 +231,7 @@ globalThis[Symbol.for("nook.app.modules")].register("events", (app) => {
       const tone = event?.detail?.tone || "success";
       if (message) showToast(message, tone);
     });
+    window.addEventListener("nook:toggle-code-wrap", () => setCodeWrap(!ui.codeWrap));
     window.addEventListener("storage", (event) => {
       if (event.key === app.theme.glass.storageKey || event.key === null) {
         setGlass(app.theme.glass.parse(event.key === null ? null : event.newValue), { persist: false });
@@ -244,6 +248,9 @@ globalThis[Symbol.for("nook.app.modules")].register("events", (app) => {
       }
       if (event.key === NOTE_DETAIL_FONT_SIZE_STORAGE_KEY || event.key === null) {
         setNoteDetailFontSize(event.newValue ?? NOTE_DETAIL_FONT_SIZE_DEFAULT, { persist: false });
+      }
+      if (event.key === CODE_WRAP_STORAGE_KEY || event.key === null) {
+        setCodeWrap(event.newValue === "true", { persist: false });
       }
     });
     elements.themeToggle.addEventListener("click", toggleThemeMenu);
@@ -1011,6 +1018,7 @@ globalThis[Symbol.for("nook.app.modules")].register("events", (app) => {
       syncSidebarUI();
       syncNotePreviewLinesUI();
       syncNoteDetailFontSizeUI();
+      syncCodeWrapUI();
       syncSearchShortcutHint();
       syncNoteSaveShortcutHint();
       storeBackupHealth(getStoredBackupHealth());

@@ -153,10 +153,8 @@
 
       if (!ui.dualPaneOpen && !ui.secondaryClosing) return true;
 
-      if (immediate && secondaryEditorSession?.hasUnsavedChanges()) {
-        syncSecondaryEditorDraft();
-        showToast("Side note draft kept for recovery.");
-      }
+      if (immediate && secondaryEditorSession) syncSecondaryEditorDraft();
+      const closingDraft = immediate && ui.secondaryNoteDirty ? secondaryEditorSession : null;
 
       ui.dualPaneOpen = false;
       api.cancelNoteDetailResize();
@@ -192,6 +190,15 @@
         }
         ui.primarySplitSuspended = false;
         disposeSecondaryEditorSession({ discardDraft: !ui.secondaryNoteDirty });
+        if (closingDraft) {
+          api.syncDraftRecoveryIndicator();
+          if (closingDraft.recoveryFailed) {
+            showToast("Side note draft is temporary. Save it before leaving this tab.", "error",
+              { label: "Review draft", onClick: api.openDraftRecovery });
+          } else {
+            showToast("Side note draft kept for recovery.");
+          }
+        }
         if (restoreToggleFocus && elements.toggleDualPane?.isConnected) {
           window.requestAnimationFrame(() => elements.toggleDualPane.focus({ preventScroll: true }));
         }
@@ -318,7 +325,8 @@
     }
 
     function setSecondarySaveStatus(status, customLabel = "") {
-      api.renderNoteSaveStatus(elements.secondarySaveStatus, elements.secondarySaveStatusLabel, status, customLabel);
+      api.renderNoteSaveStatus(elements.secondarySaveStatus, elements.secondarySaveStatusLabel, status, customLabel,
+        secondaryEditorSession?.recoveryFailed);
     }
 
     function syncSecondaryFooterActions() {

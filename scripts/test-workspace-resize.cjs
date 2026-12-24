@@ -106,7 +106,23 @@ async function main() {
     await drag(page, "#note-resize-end", 1000);
     closeTo((await geometry(page)).primary.width, baseline.track.width);
     await drag(page, "#note-resize-start", 1000);
+    closeTo((await geometry(page)).primary.width, 600);
+    const narrow = await page.locator("#note-dialog .note-editor-commandbar").evaluate((header) => {
+      const centers = [...header.children].map((child) => child.getBoundingClientRect())
+        .filter((box) => box.width).map((box) => box.top + box.height / 2);
+      const status = header.querySelector(".note-save-status__label");
+      return { spread: Math.max(...centers) - Math.min(...centers), overflow: header.scrollWidth - header.clientWidth,
+        status: status.textContent, statusCut: status.scrollWidth - status.clientWidth };
+    });
+    assert.ok(narrow.status === "Saved" && narrow.statusCut <= 1, `The narrow command bar must show the whole status: ${JSON.stringify(narrow)}`);
+    assert.ok(narrow.spread < 6 && narrow.overflow <= 1, `The narrow command bar must stay on one row: ${JSON.stringify(narrow)}`);
+    assert.equal(await page.locator("#note-detail-workspace").evaluate((el) => el.classList.contains("is-compact")), true);
+    await page.reload(); await ready(page);
+    await page.getByRole("button", { name: "Open note: Reading notes", exact: true }).click(); await settle(page);
+    closeTo((await geometry(page)).primary.width, 600);
+    await page.locator("#note-resize-end").focus(); await press(page, "Enter");
     closeTo((await geometry(page)).primary.width, baseline.primary.width);
+    assert.equal(await page.locator("#note-detail-workspace").evaluate((el) => el.classList.contains("is-compact")), false);
     await drag(page, "#note-resize-end", 20, true);
     closeTo((await geometry(page)).primary.width, baseline.primary.width);
     assert.equal(await page.locator("#note-dialog").isVisible(), true);

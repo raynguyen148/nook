@@ -40,6 +40,15 @@ node --test tests/*.test.js
 git diff --check
 ```
 
+Run `node scripts/test-browser.cjs` with Node 20+, local Playwright and
+installed Chrome for workflows, attachments, note switching, UI interactions
+and maintainability. It first checks localhost binding and browser startup.
+The attachments suite includes all eight storage scenarios in this run,
+including the memory-intensive 10,000-record and 100 MiB cases. Each suite
+uses disposable contexts. The runner exits nonzero if any suite fails.
+Use `NOOK_BROWSER_CHANNEL= node scripts/test-browser.cjs` for Playwright's
+bundled Chromium instead. No browser is installed automatically.
+
 For the focused refactor/UI checks, run `node scripts/test-maintainability.cjs`
 with Node 20+ and an existing local Playwright installation. Set
 `NOOK_SCREENSHOT_DIR` to retain screenshots in a temporary directory.
@@ -60,7 +69,8 @@ Node 20+ and Playwright already available locally. Alternatively set
 dependency is loaded into the app. The script starts its own localhost server,
 uses fresh Chromium contexts with synthetic data, and closes them afterward.
 It checks import atomicity, merge conflicts/history, stale batch rejection,
-templates, Daily note identity, draft recovery across tabs/reload, responsive
+templates, Daily note identity, draft recovery across tabs/reload, two-tab
+permanent deletion and bulk Trash confirmations during refresh, responsive
 layouts, themes, hosted offline reopen, and static file mode. It does not prove
 Safari, Firefox, device hardware, or storage-quota behavior.
 
@@ -85,8 +95,9 @@ new versioned cache.
 The Node suite verifies Service Worker asset completeness, cache fingerprints,
 installation, activation cleanup, theme loading, and note-action behavior. The
 storage contract harness is `tests/browser/storage-harness.html`; run its
-`v1`, `v2`, `save`, `bytes`, and `backup` scenarios on a fresh isolated
-localhost origin. The EditorSession and Markdown harnesses cover their own
+`v1`, `v2`, `v3`, `save`, `bytes`, `backup`, `capacity`, and `file-size` scenarios on a fresh isolated
+localhost origin. The last two exercise 10,000 records and the 100 MiB file
+limit respectively. The EditorSession and Markdown harnesses cover their own
 boundaries. These harnesses do not prove full application startup, two-tab
 rendering, a real-browser cross-release Service Worker activation, quota grants,
 or responsive and accessibility QA.

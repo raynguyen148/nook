@@ -68,6 +68,33 @@ async function main() {
       target.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
     };
     observe(page);
+    // Record native storage results even when a later UI assertion fails.
+    const scenarios = ["v1", "v2", "v3", "save", "bytes", "backup"];
+    if (process.env.NOOK_LARGE_STORAGE_TESTS === "1") scenarios.push("capacity", "file-size");
+    for (const scenario of scenarios) {
+      const isolated = await browser.newContext();
+      const harness = await isolated.newPage(); observe(harness);
+      await harness.goto(`${origin}/tests/browser/storage-harness.html?scenario=${scenario}`);
+      await harness.waitForFunction(() => document.querySelector("#status").className, null, { timeout: 120_000 });
+      assert.equal(await harness.locator("#status").getAttribute("class"), "pass", await harness.locator("#results").innerText());
+      passed.push(`Real IndexedDB harness: ${scenario}`);
+      await isolated.close();
+      console.log(`IndexedDB passed: ${scenario}`);
+    }
+
+    async function applyTestTheme(theme) {
+      await page.evaluate((theme) => __qaApp.api.setTheme(theme, { animate: false, persist: false }), theme);
+      // The old stylesheet remains live while the next palette preloads.
+      await page.waitForFunction((theme) => {
+        const link = document.querySelector("#nook-theme-stylesheet");
+        return document.documentElement.dataset.theme === theme &&
+          link?.dataset.themeStylesheet === theme && !!link.sheet && !link.media;
+      }, theme);
+      await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        await document.fonts.ready;
+      });
+    }
     const ready = (target = page) => target.waitForFunction(() => document.querySelector(".app-shell")?.getAttribute("aria-busy") === "false");
     await page.goto(origin); await ready();
 
@@ -276,6 +303,12 @@ async function main() {
       };
       await page.mouse.move(0, 0);
       await page.locator(input).focus();
+      // A mode switch moves the notice through a 0.01ms reduced-motion gap
+      // transition that applies on the next frame. Measure after it lands.
+      await page.evaluate(() => Promise.all(document.getAnimations()
+        .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+        .map((animation) => animation.finished.catch(() => {})))
+        .then(() => new Promise((resolve) => requestAnimationFrame(() => resolve()))));
       const idle = await measure();
       centered("idle", idle);
       await dismiss.hover();
@@ -341,9 +374,23 @@ async function main() {
     await page.keyboard.press(`${modifier}+z`);
     assert.equal(await page.locator("#note-content").inputValue(), afterImagePaste);
     passed.push("Shared formatting retains native Undo after image insertion");
-    await page.locator("#note-content-preview .image-resize-handle").focus();
-    await page.locator("#note-content-preview .image-resize-handle").press("ArrowLeft");
-    await page.waitForFunction(() => /width=\d+/.test(document.querySelector("#note-content").value));
+    async function resizeAfterEdit(preview, editor) {
+      // Undo/Redo updates the textarea synchronously but rebuilds Split on
+      // the next frame. Do not focus the handle about to be detached.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+      const control = page.locator(`${preview} .image-resize-handle`);
+      await control.waitFor({ state: "attached" });
+      await control.press("ArrowLeft");
+      // The key handler writes the width synchronously, before rehydrating the image.
+      const result = await page.evaluate(({ preview, editor }) => ({
+        resized: /width=\d+/.test(document.querySelector(editor).value),
+        focusedHandle: document.activeElement.matches(".image-resize-handle"),
+        handleCount: document.querySelectorAll(`${preview} .image-resize-handle`).length,
+        warning: /changed while resizing|reference is ambiguous/.test(document.querySelector("#toast-message").textContent),
+      }), { preview, editor });
+      assert.ok(result.resized, `${preview} keyboard resize failed: ${JSON.stringify(result)}`);
+    }
+    await resizeAfterEdit("#note-content-preview", "#note-content");
     await page.waitForFunction(() => document.activeElement.classList.contains("image-resize-handle"));
     passed.push("Keyboard image resize persists width in Markdown");
     await page.evaluate(() => __qaApp.api.setNoteEditorMode("preview"));
@@ -404,9 +451,7 @@ async function main() {
     assert.equal(await page.locator("#secondary-note-content-editor").inputValue(), sideAfterImage);
     await page.waitForFunction(() => document.querySelector("#secondary-split-preview .image-resize-handle"));
     passed.push("Side-note image paste supports native Undo and Redo");
-    await page.locator("#secondary-split-preview .image-resize-handle").focus();
-    await page.locator("#secondary-split-preview .image-resize-handle").press("ArrowLeft");
-    await page.waitForFunction(() => /width=/.test(document.querySelector("#secondary-note-content-editor").value));
+    await resizeAfterEdit("#secondary-split-preview", "#secondary-note-content-editor");
     passed.push("Side note supports image paste, preview, and keyboard resize");
     await page.evaluate(async () => { await __qaApp.api.saveSecondaryNote(); await __qaApp.api.saveNote(null, { closeAfterSave: false }); });
     await page.reload(); await ready();
@@ -437,8 +482,7 @@ async function main() {
       __qaApp.api.openSecondaryNote(await PersonalNotesStorage.getNote(secondary.id), "edit");
     }, storageResult);
     for (const theme of ["light", "dark", "midnight", "aurora", "forest", "coffee", "retro", "eink"]) {
-      await page.evaluate((theme) => __qaApp.api.setTheme(theme, { animate: false, persist: false }), theme);
-      await page.waitForFunction(() => document.querySelector("#nook-theme-stylesheet").sheet);
+      await applyTestTheme(theme);
       for (const mode of ["edit", "split"]) {
         await page.evaluate((mode) => { __qaApp.api.setNoteEditorMode(mode); __qaApp.api.setSecondaryNoteMode(mode); }, mode);
         for (const pane of ["primary", "secondary"]) {
@@ -486,8 +530,7 @@ async function main() {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.evaluate(() => __qaApp.api.setGlass({ enabled: false }, { persist: false }));
     for (const theme of ["light", "dark", "midnight", "aurora", "forest", "coffee", "retro", "eink"]) {
-      await page.evaluate((theme) => __qaApp.api.setTheme(theme, { animate: false, persist: false }), theme);
-      await page.waitForFunction(() => document.querySelector("#nook-theme-stylesheet").sheet);
+      await applyTestTheme(theme);
       for (const pane of ["primary", "secondary"]) {
         const input = pane === "primary" ? "#note-content" : "#secondary-note-content-editor";
         const status = pane === "primary" ? "#image-upload-status" : "#secondary-image-upload-status";
@@ -549,12 +592,36 @@ async function main() {
       passed.push(`${width}px: image error fits above editor and dismissal restores focus`);
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.evaluate(() => { __qaApp.api.setTheme("light", { animate: false, persist: false }); __qaApp.api.setNoteDetailFontSize(16, { persist: false }); });
+    await applyTestTheme("light");
+    await page.evaluate(() => __qaApp.api.setNoteDetailFontSize(16, { persist: false }));
     await page.evaluate(() => __qaApp.api.openOrganize("data"));
     await page.locator("#review-unused-images-btn").click();
     await page.waitForFunction(() => !document.querySelector("#review-unused-images-btn").disabled);
     assert.match(await page.locator("#image-storage-status").innerText(), /images/);
     passed.push("Settings reviews image storage without deleting referenced images");
+    // Cleanup commits a mutation, so later guarded actions need the new library token.
+    const unusedId = await page.evaluate(async () => {
+      const image = await PersonalNotesStorage.addAttachment(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>'], "unused.svg", { type: "image/svg+xml" }));
+      // Expire the insertion grace period in this isolated fixture.
+      const request = indexedDB.open("personal-notes");
+      const db = await new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+      const store = db.transaction("attachments", "readwrite").objectStore("attachments");
+      await new Promise((resolve, reject) => {
+        const read = store.get(image.id);
+        read.onsuccess = () => { store.put({ ...read.result, protectedUntil: 0 }).onsuccess = resolve; };
+        store.transaction.onerror = () => reject(store.transaction.error);
+      });
+      db.close();
+      return image.id;
+    });
+    await page.locator("#review-unused-images-btn").click();
+    await page.locator("#confirm-action-btn").click();
+    await page.waitForFunction(() => /^Removed/.test(document.querySelector("#image-storage-status").textContent) && !document.querySelector("#review-unused-images-btn").disabled);
+    assert.deepEqual(await page.evaluate(async (id) => ({
+      removed: !(await PersonalNotesStorage.getAttachment(id)),
+      current: __qaApp.library.mutationId === (await PersonalNotesStorage.getSnapshot()).mutationId,
+    }), unusedId), { removed: true, current: true });
+    passed.push("Removing unused images keeps guarded library actions available");
     await page.evaluate(() => __qaApp.api.closeOrganize());
     await page.evaluate(() => __qaApp.api.openNoteEditor());
     await page.locator("#note-title").fill("New image draft");
@@ -584,10 +651,18 @@ async function main() {
       await __qaApp.api.refreshLibrary(); __qaApp.api.openNoteEditor(note, { initialMode: "split" });
     });
     const missingHandle = page.locator("#note-content-preview .image-resize-handle");
-    await missingHandle.waitFor(); await missingHandle.focus(); await missingHandle.press("ArrowLeft");
-    await page.waitForFunction(() => document.activeElement.classList.contains("image-resize-handle"));
-    await missingHandle.press("ArrowRight");
-    await page.waitForFunction(() => document.activeElement.classList.contains("image-resize-handle"));
+    // Each key rebuilds Split on the next frame. The detached handle keeps
+    // focus until then, so wait for the rebuilt handle to take it.
+    const resizeWithKey = async (key) => {
+      const previous = await missingHandle.elementHandle();
+      await missingHandle.press(key);
+      await page.waitForFunction((previous) => document.activeElement.classList.contains("image-resize-handle") &&
+        document.activeElement !== previous, previous);
+      await previous.dispose();
+    };
+    await missingHandle.waitFor(); await missingHandle.focus();
+    await resizeWithKey("ArrowLeft");
+    await resizeWithKey("ArrowRight");
     passed.push("Repeated keyboard resize retains focus with a preceding missing image");
     await page.evaluate(async () => {
       await __qaApp.api.saveNote(null, { closeAfterSave: false });
@@ -618,15 +693,6 @@ async function main() {
     passed.push("Static file mode displays local SVG images without a server");
     await filePage.close();
 
-    for (const scenario of ["v1", "v2", "v3", "save", "bytes", "backup"]) {
-      const isolated = await browser.newContext();
-      const harness = await isolated.newPage(); observe(harness);
-      await harness.goto(`${origin}/tests/browser/storage-harness.html?scenario=${scenario}`);
-      await harness.waitForFunction(() => document.querySelector("#status").className);
-      assert.equal(await harness.locator("#status").getAttribute("class"), "pass", await harness.locator("#results").innerText());
-      passed.push(`Real IndexedDB harness: ${scenario}`);
-      await isolated.close();
-    }
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
     console.log(JSON.stringify({ passed, consoleErrors: errors, externalRequests: external }, null, 2));
   } finally { await browser?.close(); await new Promise((resolve) => server.close(resolve)); }

@@ -228,6 +228,10 @@ stored note. Catalog operations that reassign or remove a note's type/tag
 reference archive the affected notes as well. Timestamps are metadata, not
 concurrency tokens.
 
+The last valid revision is `Number.MAX_SAFE_INTEGER`. It can be imported
+and exported. A mutation that would exceed it fails before archiving and
+aborts the whole transaction, including any earlier writes in a batch.
+
 History records use a derived id of `<noteId>::<revision>` and retain the
 committed note fields plus `archivedAt`. Retention is the newest 50 records and
 at most 5 MiB of UTF-8 content per note. `listNoteVersions`,
@@ -258,7 +262,10 @@ reload without claiming another open tab's records. Records contain the
 pane/session identity, draft fields, `baseRevision`, committed snapshot,
 conflict flag, recovery-source references, and a saved timestamp;
 malformed or older-than-30-day records are pruned.
-Recovery is best effort when localStorage is unavailable. Disposing a session
+After a localStorage write failure the tab keeps the v2 record in memory
+and attempts a sessionStorage copy. The pane and Recovery Center mark it
+temporary. The newest timestamp wins when both copies exist. A temporary
+record guards page exit and hosted updates until saved or discarded. Disposing a session
 preserves a dirty draft for recovery; explicit discard removes only that
 session's record. The optional fields extend the existing v2 recovery record;
 older records still parse, but a recovered existing note without a known base
@@ -282,6 +289,18 @@ latest view is unavailable and keeping the draft saves it as a new note.
 External refreshes compare both revision and fields, including equal/lower
 revisions after an import, and never replace a dirty draft. Backup replacement and delete-all flows require active dirty drafts to be
 saved or closed first; recovery drafts are not included in backups.
+
+Delete all captures persistent and tab-local draft copies when the dialog
+opens. A synchronous check in the reset transaction rejects changed copies
+or known live drafts. After commit, cleanup rechecks the reviewed copies.
+Web Storage and IndexedDB cannot commit atomically. A late change can leave
+drafts behind after the library and its images have already been deleted.
+Other tabs' memory-only and session-only copies are outside this check.
+
+Trash, Pin and Restore compare the displayed revision and note fields
+inside the write transaction. Undo uses the record returned by Trash.
+Selection export validates the captured notes against the same read snapshot
+used for serialization. History and images come from that read snapshot.
 
 In the detail workspace, pointer/focus determines the active pane. Mode,
 formatting, and save shortcuts target the focused/active pane. Both panes have
@@ -332,11 +351,27 @@ Replacement has two boundaries:
    IndexedDB transaction after validation completes. A validation or transaction
    failure leaves the previous library intact.
 
+Permanent note deletion, type/tag deletion, Empty Trash, Replace library,
+and Delete all data capture the
+displayed library's mutation ID when opening the dialog. Refreshing in the
+background does not advance that confirmation. The write transaction reads
+the ID again before applying changes. Any intervening library commit requires
+a new confirmation, including imports that reuse note IDs and revisions.
+History restore instead rereads the reviewed version after confirmation and
+rejects it if anything differs, so this tab's own autosave does not cancel it.
+The mutation ID taken before that check covers any later commit.
+
 `inspectBackupMerge()` computes additions and per-note statuses without writes.
 `mergeBackup()` performs that plan inside one transaction, optionally rejecting
 a stale preview using the unique library mutation ID in `meta`. Type/tag names
 are matched after normalization; colliding IDs for different names are remapped.
-Existing note IDs with identical fields are skipped; differing records are
+For matching note IDs and current fields, every incoming revision must match
+the local archived fields and timestamps after catalog and image remapping.
+Extra local revisions are preserved. Preview and commit both load history
+when the backup includes versions, images, tags or non-default types. IDs
+referenced by local history stay reserved even after catalog deletion.
+History-only differences use
+the same conflict policy as current edits. Differing records are
 either skipped or copied with a new ID and remapped history. Merge never changes
 an existing note. Historical references to deleted catalogs remain missing
 rather than accidentally binding to a different local record.
@@ -344,15 +379,26 @@ rather than accidentally binding to a different local record.
 `inspectMarkdownFiles()` validates file names and source against the existing
 title/content limits; `importMarkdownFiles()` validates all inputs and catalog
 references before adding a complete batch atomically. UI file limits are
-100 MB per JSON backup, or 100 Markdown files/10 MB per batch/200 KB per file.
-New imports enforce the parser's 10,000-record limit on the combined library.
+100 MiB per JSON backup, or 100 Markdown files/10 MB per batch/200 KB per file.
+Manual creation and imports enforce the parser's 10,000-record limit per
+collection in the write transaction. `buildExportFile()` validates the envelope,
+retained version count and exact UTF-8 Blob size for full and selection downloads.
 `buildExport({ noteIds })` filters notes/history for selection downloads while
-retaining the catalog and the schema v4 envelope. Only images referenced by
+retaining the catalog and the schema v4 envelope. For legacy libraries already
+above the tag limit, selection export includes only tags used by selected
+notes and their retained history. Legacy conversion checks the distinct tag
+count before any replacement. Only images referenced by
 selected notes/history are included, encoded as Base64 at the backup boundary.
 Image payloads and reference completeness are validated before writes. Merge
 and replacement remap conflicting image IDs in note/history Markdown without
-overwriting existing images. Replacement keeps only incoming images and prior
-images protected by recovery records, draft pins, or recent-insertion leases.
+overwriting existing images. Both paths recheck content lengths and history
+byte limits after remapping. An identical note in Merge can recover missing
+image payloads referenced by its current or archived local content without
+writing a note or a version. Duplicate image IDs invalidate the entire import.
+Replacement keeps incoming images, local images matching missing references in
+incoming notes or history, and images protected by recovery records, draft
+pins, or recent-insertion leases. A missing payload cannot be compared with
+local bytes. Both the preview and final confirmation explain this limitation.
 It deletes the other prior images in the replacement transaction and validates
 the combined retained/incoming image budget before writes. Reset clears images and
 pins together with the rest of the library. Older backups contain no images.
@@ -376,6 +422,8 @@ concurrent calls return the same note and renaming it does not change its date
 identity. An existing trashed Daily note requires an explicit restore. No
 IndexedDB version or backup schema changes are needed.
 
+The toolbar captures the selection before opening its confirmation dialog.
+Background refreshes cannot reduce the set submitted for validation.
 `updateNotesBatch()` reads every selected note/history and selected catalog in
 the shared read-write transaction. It validates all captured revisions/fields
 before queuing mutations, then archives changed records through the existing
@@ -553,8 +601,11 @@ session, or Service Worker behavior into CSS changes.
 `workspace-resize.js` measures the actual content track, excluding the sidebar
 and outer gutters. An invisible CSS sizing guide preserves the former single
 note width (including its normal/collapsed-sidebar cap and responsive insets).
-Single-note expansion is a fraction of the room between this minimum and the
-full track; Side note uses a separate ratio clamped to 30–70% and a 400px pane
+Single-note expansion runs from -1 to 1: 0 is this default width, positive
+values are a fraction of the room up to the full track, and negative values are
+a fraction of the room down to the 600px floor. Values saved before narrowing
+existed keep their meaning. Below 740px the workspace gets `is-compact`, which
+reduces the mode buttons to icons so the command bar stays on one row. Side note uses a separate ratio clamped to 30–70% and a 400px pane
 floor (560px in Split). When the usable width is below the sum of both pane
 floors, each gets half the track and resizing is disabled. Mode changes update
 these bounds immediately. CSS owns the layout; measured custom

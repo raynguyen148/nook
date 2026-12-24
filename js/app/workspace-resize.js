@@ -6,6 +6,10 @@
     const { api, elements, ui } = app;
     const EXPANSION_KEY = "nook:note-detail-expansion";
     const RATIO_KEY = "nook:note-detail-ratio";
+    // A single note can shrink below its default width, down to this floor.
+    const SINGLE_MIN_WIDTH = 600;
+    // Below this width the command bar needs icon-only modes to stay on one row.
+    const SINGLE_COMPACT_WIDTH = 740;
     const PANE_MIN_WIDTH = 400;
     // A Split pane needs room for two readable columns beside a Side note.
     const SPLIT_MIN_WIDTH = 720;
@@ -13,7 +17,8 @@
     const SPLIT_FIT_SETTLE_MS = 240;
     const paneFloor = (mode) => (mode === "split" ? SPLIT_MIN_WIDTH : PANE_MIN_WIDTH);
     const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-    let expansion = readPreference(EXPANSION_KEY, 0);
+    // -1 is the narrowest single note, 0 the default width, and 1 the full track.
+    let expansion = readPreference(EXPANSION_KEY, 0, -1);
     let ratio = readPreference(RATIO_KEY, 0.5);
     let drag = null;
     let layoutFrame = 0;
@@ -22,12 +27,12 @@
     let lastSplitFitWidth = -1;
     let bound = false;
 
-    function readPreference(key, fallback) {
+    function readPreference(key, fallback, min = 0) {
       try {
         const raw = window.localStorage.getItem(key);
         const value = Number(raw);
         return raw !== null && raw.trim() !== "" && Number.isFinite(value)
-          ? clamp(value, 0, 1) : fallback;
+          ? clamp(value, min, 1) : fallback;
       } catch {
         return fallback;
       }
@@ -51,7 +56,8 @@
       if (!available) return null;
       // On small workspaces both panes retain their equal share. Wider workspaces
       // allow emphasis without turning a reference pane into an unusable sliver.
-      let min = Math.min(available, elements.noteDetailWidthGuide.getBoundingClientRect().width);
+      const base = Math.min(available, elements.noteDetailWidthGuide.getBoundingClientRect().width);
+      let min = Math.min(base, SINGLE_MIN_WIDTH);
       let max = available;
       if (dual) {
         const primaryFloor = paneFloor(ui.noteEditorMode);
@@ -63,8 +69,9 @@
           min = max = available / 2;
         }
       }
-      const width = dual ? clamp(available * ratio, min, max) : min + (max - min) * expansion;
-      return { dual, bounds, available, min, max, width };
+      const width = dual ? clamp(available * ratio, min, max)
+        : base + (expansion < 0 ? base - min : max - base) * expansion;
+      return { dual, bounds, available, base, min, max, width };
     }
 
     // Split beside a Side note is only kept when both panes get their floor.
@@ -150,6 +157,7 @@
         return;
       }
       const track = elements.noteDetailWorkspace;
+      track.classList.toggle("is-compact", Boolean(geometry && !geometry.dual && geometry.width < SINGLE_COMPACT_WIDTH));
       if (geometry) {
         track.style.setProperty(geometry.dual ? "--note-detail-primary-width" : "--note-detail-single-width", `${geometry.width}px`);
         if (geometry.dual) track.style.setProperty("--note-detail-divider-position", `${geometry.width + (geometry.bounds.width - geometry.available) / 2}px`);
@@ -171,7 +179,8 @@
     function setWidth(width, geometry) {
       const bounded = clamp(width, geometry.min, geometry.max);
       if (geometry.dual) ratio = bounded / geometry.available;
-      else expansion = geometry.max > geometry.min ? (bounded - geometry.min) / (geometry.max - geometry.min) : expansion;
+      else if (bounded < geometry.base) expansion = (bounded - geometry.base) / (geometry.base - geometry.min);
+      else expansion = geometry.max > geometry.base ? (bounded - geometry.base) / (geometry.max - geometry.base) : Math.max(0, expansion);
       syncNoteDetailSize();
     }
 

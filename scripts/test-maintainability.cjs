@@ -28,7 +28,7 @@ async function main() {
   const passed = [];
   const errors = [];
   try {
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, channel: process.env.NOOK_BROWSER_CHANNEL || undefined });
     const origin = `http://127.0.0.1:${server.address().port}`;
     const ready = (page) => page.waitForFunction(() => document.querySelector(".app-shell")?.getAttribute("aria-busy") === "false");
     async function newPage(options = {}) {

@@ -1370,6 +1370,13 @@
 
 
 
+/* The scrolling body clips anything outside this corner button, so its ring sits inside. */
+.note-detail-surface .quick-view-header-toggle:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+
+
 .quick-view-header-toggle:hover {
   color: var(--text-strong);
   background: var(--selected-surface);
@@ -2511,6 +2518,13 @@ html[data-theme="eink"] .note-secondary-surface #secondary-note-title-input:is(:
 
 
 
+/* The scrolled title gives way first, so a narrow note never cuts "Saved" short. */
+.note-detail-surface .detail-commandbar__info .detail-commandbar__state {
+  flex-shrink: 1000;
+}
+
+
+
 .note-detail-surface .note-save-status__label,
 .note-detail-surface .detail-commandbar__state {
   max-width: 100%;
@@ -2555,6 +2569,17 @@ html[data-theme="eink"] .note-secondary-surface #secondary-note-title-input:is(:
   color: var(--status-error-text);
   background: var(--status-error-surface);
   border-color: var(--status-error-border);
+}
+
+
+
+/* Save status is plain text in every theme; only a failure keeps a tinted badge.
+ * The ids outrank the themes' per-state surfaces. */
+:is(#note-save-status, #secondary-note-save-status):not(.is-error) {
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
 }
 
 

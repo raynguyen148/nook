@@ -79,6 +79,45 @@ class MemoryStorage {
   }
 }
 
+test("reset rejects new, changed and live drafts and only cleans reviewed copies", () => {
+  const localStorage = new MemoryStorage();
+  const api = loadApi({ localStorage });
+  const store = api.createDraftRecoveryStore({ tabId: "A" });
+  const peer = api.createDraftRecoveryStore({ tabId: "B" });
+  const prepare = () => store.prepareReset("legacy", () => false);
+  const empty = prepare();
+  peer.write("editor", note("first"));
+  assert.throws(empty.check, /drafts changed/);
+  assert.throws(store.prepareReset("legacy", () => true).check, /draft is open/);
+  const reviewed = prepare();
+  reviewed.check();
+  peer.write("editor", note("newer"));
+  assert.throws(reviewed.check, /drafts changed/);
+  assert.equal(reviewed.cleanup(), false);
+  assert.equal(peer.read("editor").draft.content, "newer");
+  const legacy = prepare();
+  localStorage.setItem("legacy", "late");
+  assert.equal(legacy.cleanup(), false);
+  assert.equal(localStorage.getItem("legacy"), "late");
+  assert.equal(prepare().cleanup(), true);
+  assert.equal(localStorage.length, 0);
+});
+
+test("reset detects temporary copies and fails closed on unreadable recovery storage", () => {
+  const localStorage = new MemoryStorage();
+  const api = loadApi({ localStorage, sessionStorage: new MemoryStorage() });
+  const store = api.createDraftRecoveryStore({ tabId: "A" });
+  const reset = store.prepareReset("legacy", () => false);
+  localStorage.setItem = () => { throw new Error("quota"); };
+  store.write("editor", note("fallback"));
+  assert.throws(reset.check, /drafts changed/);
+  assert.equal(reset.cleanup(), false);
+  assert.equal(api.hasTemporaryDrafts(), true);
+  assert.equal(store.prepareReset("legacy", () => false).cleanup(), true);
+  assert.equal(api.hasTemporaryDrafts(), false);
+  assert.throws(() => api.createDraftRecoveryStore({ storage: null }).prepareReset("legacy", () => false), /Cannot check/);
+});
+
 test("recovery retains conflict context after the latest revision is received", async () => {
   const { createDraftRecoveryStore, createEditorSession } = loadApi();
   const memory = new MemoryStorage();
@@ -154,6 +193,99 @@ test("default recovery stores share one stable tab identity", () => {
   assert.equal(primary.tabId, secondary.tabId);
   assert.match(primary.tabId, /^tab-/);
   assert.equal(sessionStorage.getItem("nook:editor-tab:v1"), primary.tabId);
+});
+
+test("quota failure keeps the latest side draft across disposal and same-tab reload", () => {
+  const localStorage = new MemoryStorage();
+  const sessionStorage = new MemoryStorage();
+  const api = loadApi({ localStorage, sessionStorage });
+  const recovery = api.createDraftRecoveryStore();
+  const identity = { pane: "secondary", sessionId: "resize" };
+  const session = api.createEditorSession({ ...identity, committed: note("base"), storage: () => {},
+    recoveryStore: recovery });
+  session.updateDraft(note("older"));
+  const older = recovery.read(identity);
+  localStorage.setItem = () => { throw new Error("quota"); };
+  session.updateDraft(note("latest"));
+  assert.equal(session.recoveryFailed, true);
+  session.dispose();
+  assert.equal(api.hasTemporaryDrafts(), true);
+  const reloaded = loadApi({ localStorage, sessionStorage });
+  const review = reloaded.createDraftRecoveryStore();
+  assert.equal(review.enumerate().length, 1);
+  const latest = review.read(identity);
+  assert.equal(latest.temporary, true);
+  assert.equal(latest.draft.content, "latest");
+  assert.equal(latest.committedSnapshot.content, "base");
+  assert.equal(review.removeUnchanged(older), false);
+  assert.equal(review.removeUnchanged(latest), true);
+  assert.equal(review.enumerate().length, 0);
+  assert.equal(reloaded.hasTemporaryDrafts(), false);
+  assert.equal(sessionStorage.getItem(older.key), null);
+});
+
+test("when both stores fail, recovered drafts stay accessible until a successful save", async () => {
+  const blocked = new MemoryStorage();
+  blocked.setItem = () => { throw new Error("unavailable"); };
+  const api = loadApi({ localStorage: blocked, sessionStorage: blocked });
+  const store = api.createDraftRecoveryStore();
+  const original = note("original");
+  const session = api.createEditorSession({ storage: () => {}, committed: original, recoveryStore: store });
+  session.updateDraft(note("unsaved"));
+  session.dispose();
+  const review = api.createDraftRecoveryStore();
+  const [record] = review.enumerate();
+  assert.equal(record.draft.content, "unsaved");
+  let fail = true;
+  const recovered = api.createEditorSession({
+    storage: async (draft) => {
+      if (fail) throw new Error("save failed");
+      return { ...draft, revision: 2 };
+    },
+    committed: original, currentDraft: record.draft, recoveryStore: review,
+    recoverySources: [{ key: record.key, savedAt: record.savedAt }],
+  });
+  assert.equal((await recovered.save()).status, "error");
+  assert.ok(review.read(record));
+  fail = false;
+  assert.equal((await recovered.save()).status, "saved");
+  assert.equal(recovered.recoveryFailed, false);
+  assert.equal(review.enumerate().length, 0);
+  assert.equal(api.hasTemporaryDrafts(), false);
+});
+
+test("a successful recovery write replaces the temporary copy and clears the warning", () => {
+  const localStorage = new MemoryStorage();
+  const sessionStorage = new MemoryStorage();
+  const api = loadApi({ localStorage, sessionStorage });
+  const store = api.createDraftRecoveryStore();
+  localStorage.setItem = () => { throw new Error("quota"); };
+  const session = api.createEditorSession({ storage: () => {}, committed: note("old"), recoveryStore: store });
+  session.updateDraft(note("first"));
+  assert.equal(session.recoveryFailed, true);
+  delete localStorage.setItem;
+  session.updateDraft(note("second"));
+  assert.equal(session.recoveryFailed, false);
+  const [record] = store.enumerate();
+  assert.equal(record.draft.content, "second");
+  assert.equal(sessionStorage.getItem(record.key), null);
+  assert.equal(api.hasTemporaryDrafts(), false);
+});
+
+test("temporary recovery cleanup never removes a newer persistent source", () => {
+  const localStorage = new MemoryStorage();
+  const api = loadApi({ localStorage, sessionStorage: new MemoryStorage() });
+  const store = api.createDraftRecoveryStore();
+  const identity = { pane: "secondary", sessionId: "shared" };
+  localStorage.setItem = () => { throw new Error("full"); };
+  assert.equal(store.write(identity, note("temporary")), false);
+  const source = store.read(identity);
+  delete localStorage.setItem;
+  const newer = { ...source, savedAt: new Date(Date.parse(source.savedAt) + 1).toISOString(), draft: note("newer") };
+  localStorage.setItem(source.key, JSON.stringify(newer));
+  assert.equal(store.removeUnchanged(source), false);
+  assert.equal(store.read(identity).draft.content, "newer");
+  assert.equal(api.hasTemporaryDrafts(), false);
 });
 
 test("a slow save cannot mutate a disposed session or its replacement", async () => {

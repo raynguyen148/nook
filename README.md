@@ -107,7 +107,8 @@ do not sync between devices.
 > not encrypted by Nook.
 
 See [Backup, restore, and demo data](docs/user-guide.md#backup-restore-and-demo-data)
-for moving or recovering a library.
+for moving or recovering a library. Merge flags differences in saved history
+even when the current notes match.
 
 ## Browser support
 

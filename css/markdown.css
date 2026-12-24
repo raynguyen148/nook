@@ -349,8 +349,31 @@
 
 
 
-.quick-view-content .markdown-code-copy-icon,
-.note-content-preview .markdown-code-copy-icon {
+/* The word wrap toggle shares the copy button's themed colors. */
+.quick-view-content .markdown-code-wrap-btn,
+.note-content-preview .markdown-code-wrap-btn {
+  margin-left: auto;
+  margin-right: var(--space-1-5);
+  padding-inline: 0.32rem;
+}
+
+
+
+:is(.quick-view-content, .note-content-preview) .markdown-code-header .markdown-code-wrap-btn[aria-pressed="true"]:not(:hover) {
+  border-color: currentColor;
+}
+
+
+
+/* Themes that mark keyboard focus with a filled button keep that fill. */
+:is(.quick-view-content, .note-content-preview) .markdown-code-header .markdown-code-wrap-btn[aria-pressed="true"]:not(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+
+
+.quick-view-content :is(.markdown-code-copy-icon, .markdown-code-wrap-icon),
+.note-content-preview :is(.markdown-code-copy-icon, .markdown-code-wrap-icon) {
   display: block;
   width: 0.82rem;
   height: 0.82rem;
@@ -405,6 +428,13 @@
   font-size: 0.86rem;
   line-height: 1.65;
   white-space: pre;
+}
+
+
+
+html[data-code-wrap="true"] :is(.quick-view-content, .note-content-preview) pre code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 

@@ -117,8 +117,8 @@ globalThis[Symbol.for("nook.app.modules")].register("feedback", (app) => {
       ? "This note was deleted elsewhere"
       : "This note changed elsewhere";
     elements.conflictDialog.querySelector("#conflict-dialog-description").textContent = deleted
-      ? "Your draft is safe. Keep editing it or save it as a new note."
-      : "Your draft is safe. Choose which version to inspect or save.";
+      ? "Keep editing your draft or save it as a new note."
+      : "Choose which version to inspect or save.";
     elements.conflictLocalSummary.textContent = conflictSummary(localDraft, "Unsaved local changes");
     elements.conflictLatestSummary.textContent = deleted
       ? "The previously saved note no longer exists"
@@ -161,7 +161,7 @@ globalThis[Symbol.for("nook.app.modules")].register("feedback", (app) => {
     showToast(message, "error");
   }
 
-  function renderNoteSaveStatus(container, label, state, customLabel = "") {
+  function renderNoteSaveStatus(container, label, state, customLabel = "", temporary = false) {
     if (!container || !label) return;
     const states = {
       new: ["Unsaved note", "This note has not been saved yet", "M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6", true],
@@ -170,6 +170,11 @@ globalThis[Symbol.for("nook.app.modules")].register("feedback", (app) => {
       dirty: ["Unsaved changes", "Changes will save automatically", "M8 4a4 4 0 1 0 0.01 0", true],
       error: ["Save failed", "Save failed. Keep this note open and try saving again.", "M8 3.5v5M8 12h.01"],
     };
+    if (temporary && state === "dirty") {
+      state = "error";
+      customLabel = "Temporary draft · save before leaving";
+      states.error[1] = "Draft recovery storage is unavailable. Save this note before closing or reloading the tab.";
+    }
     const presentation = states[state];
     if (!presentation) return;
     container.classList.remove(...Object.keys(states).map(value => `is-${value}`));

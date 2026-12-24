@@ -506,11 +506,48 @@ html[data-theme="study"] :where(.markdown-code-copy-btn, .markdown-image-resize,
 html[data-theme="study"] :where(.shortcut-tooltip, .note-save-shortcut__tooltip, .note-markdown-help__tooltip, .note-detail-action-tooltip__content, .note-formatting-tool__tooltip) { border-color: var(--study-line); color: var(--study-text); background: var(--study-paper); box-shadow: var(--shadow-lg); }
 html[data-theme="study"] .theme-toggle__icon--study { display: inline-flex; }
 
+/* Plain status text sits directly on the mint header and needs deeper ink. */
+html[data-theme="study"] .note-detail-surface .note-save-status.is-new { color: var(--study-text); }
+html[data-theme="study"] .note-detail-surface .note-save-status.is-dirty { color: var(--study-ink); }
+
+/* In the collapsed rail the icon tile or type chip is the whole control, so it
+ * carries hover and active states without a second shape around it. */
+@media (min-width: 821px) {
+  html[data-theme="study"][data-sidebar-collapsed="true"] .sidebar :is(.space-link, .sidebar-filter):is(:hover, .is-active) {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  html[data-theme="study"][data-sidebar-collapsed="true"] .sidebar :is(.space-link, .sidebar-filter):hover .sidebar-filter__icon {
+    border-color: var(--study-accent);
+    box-shadow: var(--study-rim), 0 2px 4px var(--study-shade);
+  }
+  html[data-theme="study"][data-sidebar-collapsed="true"] .sidebar :is(.space-link, .sidebar-filter).is-active .sidebar-filter__icon {
+    border-color: var(--study-accent);
+    background: var(--study-mint-strong);
+    box-shadow: var(--study-rim), 0 0 0 2px var(--study-focus);
+  }
+  html[data-theme="study"][data-sidebar-collapsed="true"] .sidebar .space-link--trash.is-active .sidebar-filter__icon {
+    border-color: var(--study-danger-edge);
+    color: var(--study-danger);
+    background: var(--study-danger-wash);
+    box-shadow: var(--study-rim);
+  }
+  html[data-theme="study"][data-sidebar-collapsed="true"] .sidebar .sidebar-filter--type:hover .type-dot {
+    box-shadow: 0 0 0 2px var(--study-panel), 0 0 0 3.5px var(--study-line-strong);
+  }
+  html[data-theme="study"][data-sidebar-collapsed="true"] .sidebar .sidebar-filter--type.is-active .type-dot {
+    box-shadow: 0 0 0 2px var(--study-panel), 0 0 0 3.5px var(--study-accent);
+  }
+}
+
 /* Preserve native mobile sheets and the compact collapsed navigation rail. */
 @media (max-width: 820px) {
   html[data-theme="study"] .workspace > .topbar { padding: var(--space-3); border-radius: var(--radius-lg); }
   html[data-theme="study"] .mobile-library-header,
   html[data-theme="study"] #note-dialog .dialog-header { background: var(--study-mint); }
+  /* The mobile layout removes this inset for unframed previews; Study keeps its frame. */
+  html[data-theme="study"] #note-dialog .quick-view-content-card { padding-inline: var(--space-4); }
   html[data-theme="study"] .mobile-nav { border-color: var(--study-line); background: var(--study-panel); }
   html[data-theme="study"] .notes-panel__heading::before { display: none; }
 }

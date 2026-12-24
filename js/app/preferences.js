@@ -12,6 +12,7 @@ globalThis[Symbol.for("nook.app.modules")].register("preferences", (app) => {
     NOTE_DETAIL_FONT_SIZE_MAX,
     NOTE_DETAIL_FONT_SIZE_MIN,
     NOTE_DETAIL_FONT_SIZE_STORAGE_KEY,
+    CODE_WRAP_STORAGE_KEY,
     SIDEBAR_COLLAPSED_STORAGE_KEY,
     SORT_STORAGE_KEY,
     THEME_STORAGE_KEY,
@@ -1211,6 +1212,28 @@ globalThis[Symbol.for("nook.app.modules")].register("preferences", (app) => {
     }
   }
 
+  // The renderer reads this attribute, so re-rendered previews keep the choice.
+  function syncCodeWrapUI() {
+    document.documentElement.dataset.codeWrap = String(ui.codeWrap);
+    globalThis.NookMarkdown.syncCodeWrapButtons(document);
+  }
+
+  function setCodeWrap(value, { persist = true } = {}) {
+    if (value === ui.codeWrap) return;
+    ui.codeWrap = value;
+    syncCodeWrapUI();
+    api.scheduleNoteEditorScrollMap(elements.noteContent);
+    api.scheduleNoteEditorScrollMap(elements.secondaryNoteContentEditor);
+    api.refreshSplitSelection();
+    if (!persist) return;
+    try {
+      if (value) window.localStorage.setItem(CODE_WRAP_STORAGE_KEY, "true");
+      else window.localStorage.removeItem(CODE_WRAP_STORAGE_KEY);
+    } catch {
+      // Word wrap still applies for this session if storage is blocked.
+    }
+  }
+
   function handleNoteFontSizeClick(event) {
     const button = event.target.closest("[data-note-font-size-action]");
     if (!button || button.getAttribute("aria-disabled") === "true") return;
@@ -1277,6 +1300,8 @@ globalThis[Symbol.for("nook.app.modules")].register("preferences", (app) => {
     setNotePreviewLines,
     syncNoteDetailFontSizeUI,
     setNoteDetailFontSize,
+    syncCodeWrapUI,
+    setCodeWrap,
     handleNoteFontSizeClick,
     positionNoteFontSizePopover,
     closeNoteFontSizePopover,

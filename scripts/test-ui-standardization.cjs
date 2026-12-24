@@ -191,6 +191,23 @@ async function main() {
       await page.keyboard.press("Escape");
       await page.locator(".note-card__title").filter({ hasText: "Long title" }).click();
       await capture(`${theme}-preview`);
+      // Word wrap is a shared toggle; pressing it must keep the theme's keyboard focus style.
+      const wrap = page.locator("#quick-view-content .markdown-code-wrap-btn").first();
+      const settled = () => page.evaluate(() => Promise.all(document.getAnimations()
+        .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+        .map(animation => animation.finished.catch(() => {}))));
+      const focusStyle = () => wrap.evaluate(node => {
+        const style = getComputedStyle(node);
+        return { focusVisible: node.matches(":focus-visible"), look: [style.backgroundColor, style.color, style.outlineStyle, style.outlineWidth].join(" ") };
+      });
+      await page.keyboard.press("Shift"); await wrap.focus(); await settled();
+      const resting = await focusStyle();
+      await page.keyboard.press("Enter"); await settled();
+      assert.equal(await wrap.getAttribute("aria-pressed"), "true", `${theme}: word wrap is pressed`);
+      assert.equal(await page.locator("#quick-view-content pre code").first().evaluate(node => getComputedStyle(node).whiteSpace), "pre-wrap", `${theme}: code wraps`);
+      assert.deepEqual(await focusStyle(), { ...resting, focusVisible: true }, `${theme}: pressing word wrap keeps the focus style`);
+      await page.keyboard.press("Enter"); await settled();
+      assert.equal(await wrap.getAttribute("aria-pressed"), "false", `${theme}: word wrap turns off`);
       await page.locator('[data-note-editor-mode="edit"]').click(); await capture(`${theme}-edit`);
       await page.locator('[data-note-editor-mode="split"]').click(); await capture(`${theme}-split`);
       await page.locator("#note-history-btn").click(); await capture(`${theme}-history`);
@@ -198,6 +215,7 @@ async function main() {
       await page.locator("#close-note-dialog-btn").click();
       await page.locator("#note-detail-workspace").waitFor({ state: "hidden" });
     }
+    report.checks.push("Code block word wrap toggles by keyboard in every theme and keeps the focus style while pressed");
     await page.evaluate(() => localStorage.setItem("nook:theme", "light"));
     await page.reload(); await ready();
     await command("Templates"); await capture("templates"); await page.keyboard.press("Escape");
@@ -256,8 +274,13 @@ async function main() {
       await page.locator('[data-note-editor-mode="edit"]').click(); await capture(`width-${width}-edit`);
       if (width <= 820 && !baseline) {
         for (const selector of ["#mobile-note-actions-btn", "[data-note-editor-mode=edit]", ".note-type-picker__trigger", "#add-tag-btn", ".note-formatting-tool__button"]) {
-          const height = await page.locator(selector).first().evaluate(node => node.getBoundingClientRect().height);
-          assert.ok(height >= 44, `${selector}: mobile control height ${height}`);
+          // The mode buttons extend a shorter visible segment to a 44px touch target.
+          const target = await page.locator(selector).first().evaluate(node => {
+            const box = node.getBoundingClientRect();
+            const hits = offset => node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2 + offset));
+            return { height: box.height, touch: box.height >= 44 || (hits(-21.5) && hits(21.5)) };
+          });
+          assert.ok(target.touch, `${selector}: mobile touch target ${JSON.stringify(target)}`);
         }
       }
       await page.locator("#close-note-dialog-btn").click();

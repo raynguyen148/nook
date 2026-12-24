@@ -334,6 +334,9 @@
         if (paneSession(textarea) !== session) return;
         uploadStatus(textarea, "Saving image locally…");
         const image = await storage.addAttachment(file);
+        // Keep the reviewed library token current, or later guarded actions
+        // are rejected. The insertion does not depend on this refresh.
+        api.refreshLibrary({ broadcast: true }).catch(() => {});
         if (paneSession(textarea) !== session) return;
         const label = image.name.replace(/[\\\[\]\r\n]/g, " ").trim() || "Image";
         const markdown = `![${label}](nook-asset:${image.id})`;
@@ -387,6 +390,7 @@
         if (!confirmed) return;
         const result = await storage.inspectUnusedAttachments({ protectedContents, candidates: inspection.candidates, remove: true });
         elements.imageStorageStatus.textContent = `Removed ${result.unusedCount} images · ${api.formatBytes(result.unusedBytes)} freed. ${result.count - result.unusedCount} images remain.`;
+        await api.refreshLibrary({ broadcast: true });
         await api.refreshStorageHealth();
         api.showToast(`Removed ${result.unusedCount} unused images.`);
       } catch (error) {

@@ -36,6 +36,7 @@ export interface SessionState {
 
 export interface EditorSession {
   readonly currentDraft: NoteDraft;
+  readonly recoveryFailed: boolean;
   updateDraft(draft: NoteDraft): { state: SessionState };
   save(): Promise<SaveResult>;
   keepMine(): Promise<SaveResult>;

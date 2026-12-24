@@ -93,8 +93,9 @@ globalThis[Symbol.for("nook.app.modules")].register("recovery", (app) => {
       const removed = record.draft.id && (!note || note.deletedAt);
       const missingOrganization = !library.types.some((type) => type.id === record.draft.typeId) || record.draft.tagIds.some((id) => !api.tagFor(id));
       const state = live ? "Still open in a Nook tab" : removed ? "Original note removed · recover as a new note" : "Unfinished draft";
+      const warning = record.temporary ? " · Temporary copy in this tab only. Save before leaving." : "";
       const row = api.workflowRow(record.draft.title.trim() || "Untitled note",
-        `${record.pane === "secondary" ? "Side note" : "Note"} · ${api.formatFullDate(record.savedAt)} · ${state}${record.conflicted ? " · Conflict kept" : ""}${missingOrganization ? " · Missing type becomes General; missing tags are omitted" : ""}`,
+        `${record.pane === "secondary" ? "Side note" : "Note"} · ${api.formatFullDate(record.savedAt)} · ${state}${warning}${record.conflicted ? " · Conflict kept" : ""}${missingOrganization ? " · Missing type becomes General; missing tags are omitted" : ""}`,
         record.draft.content);
       const actions = api.createElement("div", { className: "workflow-row__actions" });
       actions.append(
@@ -139,8 +140,17 @@ globalThis[Symbol.for("nook.app.modules")].register("recovery", (app) => {
     }
   }
 
+  function warnBeforeLeaving(event) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+
   function bindRecoveryEvents() {
     publishPresence();
+    api.watchTemporaryDrafts((hasTemporary) => {
+      if (hasTemporary) window.addEventListener("beforeunload", warnBeforeLeaving);
+      else window.removeEventListener("beforeunload", warnBeforeLeaving);
+    });
     presenceTimer = window.setInterval(publishPresence, 15000);
     window.addEventListener("pagehide", () => {
       window.clearInterval(presenceTimer);
@@ -164,5 +174,6 @@ globalThis[Symbol.for("nook.app.modules")].register("recovery", (app) => {
   }
 
   Object.assign(api, { openDraftRecovery, renderDraftRecovery, offerStoredNoteDraftRecovery, bindRecoveryEvents,
+    prepareDraftReset: () => store.prepareReset(api.legacyDraftKey, draftIsOpen),
     publishDraftPresence: publishPresence, syncDraftRecoveryIndicator });
 });

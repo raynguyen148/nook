@@ -69,10 +69,11 @@ Opening a saved note's Preview action takes you to the detail workspace. Use
 without losing the note context. The back action returns to the library and
 restores the previous scroll position when possible.
 
-On desktop, drag either side edge of a single note to widen it. Edge indicators
-appear only on hover, keyboard focus, or during a drag. Its default
-width is the minimum; its maximum fills the content area beside the sidebar,
-with a small outer gutter. With a Side note open, drag only the divider between
+On desktop, drag either side edge of a single note to widen or narrow it. Edge
+indicators appear only on hover, keyboard focus, or during a drag. It narrows to
+600px where space permits, and its maximum fills the content area beside the
+sidebar, with a small outer gutter. Below 740px the Edit, Split, Preview, and
+Side note buttons show icons only, with their names in tooltips. With a Side note open, drag only the divider between
 the panes. Edit, Split, and Preview content follows the pane width, keeping its
 normal inner padding even on very wide screens. Each pane keeps at least 400px
 where space permits (560px in Split) and at least 30% of the usable width.
@@ -80,8 +81,9 @@ If the workspace cannot fit both pane
 minimums, they stay equally sized and resizing is disabled. Mobile keeps the
 full-width note layout.
 Focus a resize edge and use Left/Right (Shift for larger steps), Home/End for
-the limits, or Enter to reset. Double-click also resets; Escape cancels a drag.
-Single-note expansion and the two-pane ratio are remembered separately in
+the limits, or Enter to reset to the default width. Double-click also resets;
+Escape cancels a drag.
+Single-note width and the two-pane ratio are remembered separately in
 this browser, with a session-only fallback if preference storage is blocked.
 
 Inside **Split**, hover the line between Markdown and Preview and drag to resize
@@ -182,10 +184,19 @@ per note. Restoring archives the current note first and then creates a new
 current revision, so the current state is not silently discarded. Save or close
 an unfinished draft before restoring history.
 
+If an imported note has reached the revision limit, you can still read and
+export it. Copy your edits into a new note to continue. A batch that would
+exceed the limit leaves all selected notes unchanged.
+
 The Side note is an independent pane in the detail workspace. The active pane
 is selected by focus or pointer interaction. Mode shortcuts (`1`, `2`, `3`),
 formatting shortcuts, and save shortcuts route to that active pane; each pane
 has its own autosave, recovery record, conflict state, and history action.
+
+Formatting applies to everything selected. Bold, italic, strikethrough, inline
+code, and links wrap each selected line separately. Headings, lists, alerts,
+code blocks, and tables use the full selected lines. A footnote reference
+follows the selection, and its definition goes to the end of the note.
 
 ### Themes
 
@@ -305,8 +316,11 @@ A source record stays until successful save or explicit discard. If it has
 changed in another tab, the newer record is kept. Drafts detected as still open
 can be copied/exported, but cannot be claimed or discarded from the center.
 Tab presence is best effort and may be delayed by browser background throttling.
-Keep important drafts in a saved note or downloaded file; recovery uses
-localStorage and is not a substitute for backup.
+If localStorage is full or blocked, **Temporary draft** means the newest
+copy is available in this tab only. Open **Draft Recovery** after a Side note
+closes on a narrow screen. Save or export the draft before leaving the tab.
+Nook tries sessionStorage as a fallback. If that also fails, reloading or
+closing the tab loses the in-memory copy. The browser may suppress exit warnings.
 
 ### Markdown import
 
@@ -356,8 +370,10 @@ The count includes selections across pages and filters; hover it for that contex
 
 **Export** downloads
 only the selected notes and their history as JSON in the existing
-backup format, with the library's type/tag catalog; it does not reset the full
-library backup indicator. **Trash** and **Restore** require
+backup format, with the library's type/tag catalog. If an older library has
+over 10,000 tags, selection export includes only tags used by the selected
+notes and their history. Selection export leaves the full backup reminder
+unchanged. **Trash** and **Restore** require
 confirmation. Batch changes check every selected note's revision and original
 fields in one transaction. A changed note cancels the complete action; reselect
 the latest records before retrying. The toolbar's **Done selecting** close button
@@ -419,13 +435,15 @@ Nook includes a dependency-free, safe Markdown-to-DOM renderer. It supports a
 broad CommonMark/GFM-style subset, including:
 
 - ATX and setext headings; bold, italic, strikethrough, inline code, entities, and hard line breaks
-- Fenced and indented code blocks with an optional language label
+- Fenced and indented code blocks with an optional language label. The word wrap button in a
+  block's header wraps long lines in every code block, and Nook remembers the choice in this browser.
 - Unordered, ordered, nested, and task lists
 - Blockquotes and GitHub-style alerts: `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, and `CAUTION`
 - Inline links, reference links, autolinks, and safe `http`, `https`, `mailto`, and `tel` destinations.
   Rendered email links copy their address and show brief feedback instead of opening a mail app.
 - Tables with alignment, footnotes, allowlisted `<details>`/`<summary>` blocks, and mathematical-expression text blocks
-- Horizontal rules
+- Horizontal rules. `---` directly below bold text or a multi-line paragraph is a rule;
+  below a single plain line it makes that line a heading.
 
 This is not a claim of complete GitHub renderer parity. Math is displayed as
 text rather than typeset. Remote images are represented by accessible alt text
@@ -519,19 +537,48 @@ Unfinished editor recovery drafts are intentionally excluded.
 Select **Import backup** in Settings → Data or **Import or merge backup** in
 Quick actions to inspect a JSON file. **Add to library** is the default. Matching
 type/tag names reuse local records; new names are added with safe ID remapping.
-Identical notes with matching IDs are skipped. For differing notes with the
+For identical notes with matching IDs, Merge can restore missing images
+referenced by the saved note or its history while keeping both unchanged.
+The preview reports the number of images to restore. For differing notes with the
 same ID, choose **Keep both** (import a copy, including its history) or **Keep
 local** (skip the incoming note). Local notes are never overwritten by merge.
+**History differs** means the current notes match but the backup contains a
+saved version that is missing locally or differs from the local version at
+that revision. Choose **Keep both** to preserve both histories. Extra local
+versions alone do not cause a conflict, so older backups without history
+can still be merged without duplicating matching notes.
+
 If the library changes after preview, inspect the file again before importing.
+If another change is saved anywhere in the library while you confirm a
+permanent deletion, type or tag deletion, Empty Trash, Delete all data or
+Replace library, Nook cancels the action. A version restore is canceled if the
+note or that version changed. Reopen the dialog and review the latest data
+before confirming again.
+
+Trash, Restore, Undo and Pin also check the note you saw before applying
+the change. If a selected note changes before export, select it again.
+Delete all data checks for new or changed recovery drafts and drafts known
+to be open. Close other tabs first. Temporary copies held only in another
+tab are invisible here. If draft cleanup fails after deletion, check Draft
+Recovery for remaining copies.
 
 **Replace library** is still available after an explicit confirmation. It
 replaces the saved library, including its images, in one atomic IndexedDB
 transaction. Existing images still needed by local drafts or recent insertions
-are retained.
+are retained. If a referenced image is missing from the file, Replace keeps
+any local image with the same ID. Check these images after restoring because
+Nook cannot compare them with the missing originals. The preview and final
+confirmation show the number of missing images. Files with duplicate image
+IDs are rejected.
 Save or close dirty primary/Side note drafts first. Both modes validate before
 writing, support older backups, and keep recovery drafts outside the backup.
-The file picker accepts JSON backups up to 100 MB. Merge is limited to 10,000
-notes, types, and tags in the resulting library, matching the backup parser.
+JSON imports and downloads have a 100 MiB file limit. Nook checks the actual
+file size and validates the backup before requesting a download. If it is too
+large, use desktop selection to export smaller groups, including Trash separately,
+and merge each file when restoring. Keep every file. Downloads with missing
+images show a warning and do not reset the full-backup reminder.
+The library supports up to 10,000 notes including Trash, 10,000 types and
+10,000 tags. Existing notes can still be edited at the limit.
 
 The [Nook demo library](sample-data/nook-demo-library.json) is a reusable,
 fictional sample collection for exploring the app and practicing import/export.

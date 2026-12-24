@@ -8,13 +8,13 @@
     noteDialog: document.querySelector("#fixture"),
   };
   const app = {
-    api: { createDraftRecoveryStore: () => ({}) }, elements,
+    api: {}, elements,
     ui: { noteEditorMode: "split", secondaryNoteMode: "split", dualPaneOpen: true },
     constants: {}, shared: {},
   };
   const key = Symbol.for("nook.app.modules");
   globalThis[key] = { register: (_name, install) => install(app) };
-  for (const name of ["editor", "split-selection"]) {
+  for (const name of ["split-scroll", "split-selection"]) {
     await new Promise((resolve, reject) => {
       const script = document.createElement("script");
       script.src = `../../js/app/${name}.js`;
@@ -224,10 +224,18 @@
   });
   await check("every theme keeps rich preview surfaces and counterpart text readable", async () => {
     const text = "```js\nconst readable = true;\n```";
-    const themes = ["light", "coffee", "forest", "midnight", "dark", "retro"];
+    const themes = ["light", "eink", "coffee", "study", "forest", "retro", "dark", "midnight", "aurora"];
+    const stylesheet = document.createElement("link");
+    stylesheet.rel = "stylesheet";
+    document.head.append(stylesheet);
     await render(text);
     for (const theme of themes) {
       document.documentElement.dataset.theme = theme;
+      await new Promise((resolve, reject) => {
+        stylesheet.onload = resolve;
+        stylesheet.onerror = () => reject(new Error(`Could not load ${theme}`));
+        stylesheet.href = `../../css/themes/${theme === "light" ? "classic" : theme}.css`;
+      });
       await settle();
       const code = preview.querySelector("pre");
       const before = getComputedStyle(code);
@@ -242,6 +250,7 @@
       assert(mark, `${theme} source counterpart is missing`);
       assert(getComputedStyle(mark).backgroundColor !== "rgba(0, 0, 0, 0)", `${theme} source tint is transparent`);
     }
+    stylesheet.remove();
     document.documentElement.dataset.theme = "light";
   });
   const status = document.querySelector("#status");

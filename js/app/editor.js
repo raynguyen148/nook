@@ -258,7 +258,8 @@ globalThis[Symbol.for("nook.app.modules")].register("editor", (app) => {
   }
 
   function setNoteSaveStatus(state, customLabel = "") {
-    api.renderNoteSaveStatus(elements.noteSaveStatus, elements.noteSaveStatusLabel, state, customLabel);
+    api.renderNoteSaveStatus(elements.noteSaveStatus, elements.noteSaveStatusLabel, state, customLabel,
+      primaryEditorSession?.recoveryFailed);
     ui.noteEditorIsClean = state === "saved";
     syncNoteFooterActions();
   }

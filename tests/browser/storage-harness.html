@@ -250,6 +250,366 @@
         const roundTrip = await storage.getSnapshot({ includeHistory: true });
         assert(roundTrip.notes.length === 1 && roundTrip.notes[0].id === note.id, "v3 backup round trip preserves note");
         assert(roundTrip.noteVersions.length === 1 && roundTrip.noteVersions[0].content === "round trip", "v3 backup round trip preserves history");
+        const file = await storage.buildExportFile();
+        const json = await file.blob.text();
+        assert(file.blob.size === new TextEncoder().encode(json).length &&
+          storage.inspectBackup(JSON.parse(json)).counts.noteVersions === 1, "actual download bytes are restorable");
+        await assertHistoryMerge(storage, v3, v2);
+        await assertRevisionLimit(storage, v3);
+        await assertConfirmationGuards(storage, v3);
+        await assertNoteGuards(storage);
+        await assertImageRoundTrip(storage);
+        await assertDestructiveRaces(storage);
+        await assertDailyIdentity(storage);
+        await assertAttachmentLifecycle(storage);
+      }
+
+      async function assertHistoryMerge(storage, original, legacy) {
+        const id = original.data.notes[0].id;
+        const incoming = structuredClone(original);
+        incoming.data.noteVersions[0].content = "alternative history";
+        const preview = await storage.inspectBackupMerge(incoming);
+        assert(preview.counts.copied === 1 && preview.rows[0].historyConflict, "different history alone previews a copy");
+        const skip = { conflictPolicy: "skip" };
+        assert((await storage.inspectBackupMerge(incoming, skip)).rows[0].historyConflict &&
+          (await storage.mergeBackup(incoming, skip)).skipped === 1, "Keep local skips the history conflict");
+        assert((await storage.getSnapshot()).notes.length === 1 &&
+          (await storage.getNoteVersion(id, 1)).content === "round trip", "Keep local leaves original history intact");
+        assert((await storage.mergeBackup(legacy)).identical === 1, "legacy files without history do not duplicate notes");
+        assert((await storage.getSnapshot()).mutationId === preview.mutationId, "skip and identical merges without additions do not invalidate previews");
+        await storage.saveNote(baseNote("intervening change"));
+        await expectFailure(() => storage.mergeBackup(incoming, { expectedMutationId: preview.mutationId }),
+          /changed after preview/, "history conflict rejects stale preview");
+        await storage.importBackup(original);
+        const fresh = await storage.inspectBackupMerge(incoming);
+        assert((await storage.mergeBackup(incoming, { expectedMutationId: fresh.mutationId })).copied === 1,
+          "Keep both commits the previewed copy");
+        const exported = await storage.buildExport();
+        await storage.importBackup(exported);
+        const copy = exported.data.notes.find(item => item.id !== id);
+        assert(exported.data.notes.length === 2 && (await storage.getNoteVersion(copy.id, 1)).content === "alternative history" &&
+          (await storage.getNoteVersion(id, 1)).content === "round trip", "both histories reopen under separate IDs");
+        assert((await storage.inspectBackupMerge(exported)).counts.identical === 2, "identical histories deduplicate");
+        const extra = structuredClone(original);
+        extra.data.notes[0].revision = 3;
+        extra.data.noteVersions.push({ ...extra.data.noteVersions[0], revision: 2 });
+        assert((await storage.inspectBackupMerge(extra)).rows[0].historyConflict, "additional incoming revision is a conflict");
+        const before = (await storage.getSnapshot()).mutationId;
+        extra.data.noteVersions[1].revision = 3;
+        await expectFailure(() => storage.mergeBackup(extra), /older/, "invalid incoming history rejected");
+        assert((await storage.getSnapshot()).mutationId === before, "rejected history leaves mutation ID unchanged");
+        await storage.importBackup(original);
+        const tag = await storage.addTag({ name: "Archived" });
+        const tagged = await storage.saveNote({ ...baseNote(), tagIds: [tag.id] });
+        await storage.saveNote({ ...tagged, tagIds: [] });
+        const mapped = await storage.buildExport({ noteIds: [tagged.id] });
+        mapped.data.tags[0].id = "other-tag";
+        mapped.data.noteVersions[0].tagIds = ["other-tag"];
+        assert((await storage.inspectBackupMerge(mapped)).counts.identical === 1, "history compares mapped tag names");
+        assert((await storage.mergeBackup(mapped)).identical === 1, "commit also deduplicates remapped history");
+        mapped.data.tags[0].id = tag.id;
+        mapped.data.tags[0].name = "Different";
+        mapped.data.noteVersions[0].tagIds = [tag.id];
+        assert((await storage.inspectBackupMerge(mapped)).rows[0].historyConflict, "same tag ID with another name conflicts");
+        await storage.deleteTag(tag.id);
+        const orphan = await storage.buildExport({ noteIds: [tagged.id] });
+        assert((await storage.inspectBackupMerge(orphan)).counts.identical === 1, "deleted tag placeholders do not create conflicts");
+        assert((await storage.inspectBackupMerge(mapped)).rows[0].historyConflict, "incoming tag cannot stand in for a deleted local tag");
+        await storage.mergeBackup(mapped);
+        const reopened = await storage.buildExport();
+        const archived = reopened.data.noteVersions.find(item => item.noteId === tagged.id);
+        assert(archived.tagIds[0] === tag.id && reopened.data.tags.every(item => item.id !== tag.id),
+          "merged tag does not rebind a deleted tag in local history");
+        await storage.importBackup(original);
+      }
+
+      async function assertRevisionLimit(storage, original) {
+        const seed = structuredClone(original);
+        const max = Number.MAX_SAFE_INTEGER;
+        seed.data.notes[0].revision = max - 1;
+        await storage.importBackup(seed);
+        const last = await storage.saveNote({ ...seed.data.notes[0], content: "last safe edit" });
+        assert(last.revision === max, "last safe revision can be saved");
+        await storage.importBackup(await storage.buildExport());
+        const other = await storage.saveNote(baseNote());
+        const snapshot = () => storage.getSnapshot({ includeHistory: true });
+        const before = await snapshot();
+        assert((await storage.saveNote(last)).revision === max, "no-op at maximum revision remains valid");
+        await expectFailure(() => storage.saveNote({ ...last, content: "overflow" }), /revision limit/, "overflow blocked before save");
+        const selection = [other, last].map(note => ({ id: note.id, expectedRevision: note.revision }));
+        await expectFailure(() => storage.updateNotesBatch(selection, { action: "trash" }), /revision limit/, "overflow aborts entire batch");
+        seed.data.notes[0].revision = max + 1;
+        for (const action of ["importBackup", "mergeBackup"]) {
+          await expectFailure(() => storage[action](seed), /revision/, action + " rejects unsafe revision");
+        }
+        assert(JSON.stringify(await snapshot()) === JSON.stringify(before), "rejections preserve all notes, history and mutation ID");
+        await storage.importBackup(await storage.buildExport());
+        assert((await storage.getNote(last.id)).revision === max &&
+          (await storage.getNoteVersion(last.id, max - 1)).content === original.data.notes[0].content,
+          "maximum revision and history remain exportable");
+        await storage.importBackup(original);
+      }
+
+      async function assertNoteGuards(storage) {
+        const note = await storage.saveNote(baseNote("reviewed"));
+        const guard = (value) => ({ id: value.id, expectedRevision: value.revision, expectedSnapshot: value });
+        const selection = [guard(note)];
+        const backup = await storage.buildExport();
+        backup.data.notes.find(item => item.id === note.id).content = "replacement";
+        await storage.importBackup(backup);
+        const before = (await storage.getSnapshot()).mutationId;
+        const changed = /changed elsewhere/i;
+        await expectFailure(() => storage.deleteNote(note.id, guard(note)), changed, "same-revision replacement blocks Trash");
+        await expectFailure(() => storage.setNotePinned(note.id, true, guard(note)), changed, "same-revision replacement blocks Pin");
+        await expectFailure(() => storage.buildExportFile({ selection }), changed, "selection cannot export a replacement");
+        await expectFailure(() => storage.resetLibrary({ expectedMutationId: before,
+          checkDrafts() { throw new Error("draft changed"); } }), /draft changed/, "draft guard aborts a current reset");
+        assert((await storage.getSnapshot()).mutationId === before, "rejected actions leave the library unchanged");
+        const latest = await storage.getNote(note.id);
+        const file = await storage.buildExportFile({ selection: [guard(latest)] });
+        assert(file.backup.data.notes[0].content === "replacement", "fresh selection exports the reviewed content");
+        const pinned = await storage.setNotePinned(note.id, true, guard(latest));
+        const trash = await storage.deleteNote(note.id, guard(pinned));
+        const restored = await storage.restoreNote(note.id, guard(trash));
+        const again = await storage.deleteNote(note.id, guard(restored));
+        await expectFailure(() => storage.restoreNote(note.id, guard(trash)), changed, "Undo cannot restore a later deletion");
+        await expectFailure(() => storage.restoreNote(note.id, guard({ ...again, deletedAt: null })), changed,
+          "same-revision Trash state mismatch blocks restore");
+        assert((await storage.getNote(note.id)).deletedAt === again.deletedAt, "stale Undo preserves Trash");
+        await storage.permanentlyDeleteNote(note.id);
+      }
+
+      async function assertDestructiveRaces(storage) {
+        const token = async () => ({ expectedMutationId: (await storage.getSnapshot()).mutationId });
+        const stale = /library changed after preview/i;
+        const type = await storage.addType({ name: "Race type" });
+        const tag = await storage.addTag({ name: "Race tag" });
+        const emptyCatalog = await token();
+        const note = await storage.saveNote({ ...baseNote(), typeId: type.id, tagIds: [tag.id] });
+        const saved = await token();
+        await expectFailure(() => storage.deleteType(type.id, emptyCatalog), stale, "new type usage invalidates deletion");
+        await expectFailure(() => storage.deleteTag(tag.id, emptyCatalog), stale, "new tag usage invalidates deletion");
+        assert((await token()).expectedMutationId === saved.expectedMutationId &&
+          (await storage.getNote(note.id)).revision === 1, "stale catalog operations leave notes untouched");
+        assert(await storage.deleteType(type.id, saved) === 1, "fresh type deletion moves one note");
+        assert(await storage.deleteTag(tag.id, await token()) === 1, "fresh tag deletion updates one note");
+        await storage.deleteNote(note.id);
+        const firstTrash = await token();
+        await storage.restoreNote(note.id);
+        await storage.saveNote({ ...await storage.getNote(note.id), content: "edited after restore" });
+        await storage.deleteNote(note.id);
+        const latest = await token();
+        const history = await storage.listNoteVersions(note.id);
+        await expectFailure(() => storage.permanentlyDeleteNote(note.id, firstTrash), stale, "stale permanent deletion rejected after re-Trash");
+        assert((await token()).expectedMutationId === latest.expectedMutationId &&
+          (await storage.getNote(note.id)).content === "edited after restore" &&
+          (await storage.listNoteVersions(note.id)).length === history.length, "new note content and history survive");
+        await storage.permanentlyDeleteNote(note.id, latest);
+        assert(!(await storage.getNote(note.id)) && !(await storage.listNoteVersions(note.id)).length, "fresh permanent deletion succeeds");
+      }
+
+      async function assertDailyIdentity(storage) {
+        const tag = await storage.addTag({ name: "daily-note" }, { reuseExisting: true });
+        const date = "2026-12-14";
+        const ordinary = await storage.saveNote({ ...baseNote(), title: "Daily · " + date, tagIds: [tag.id] });
+        const daily = await storage.getOrCreateDailyNote(date);
+        assert(daily.id !== ordinary.id && daily.id === "note-daily-" + date, "ordinary tagged title cannot claim Daily identity");
+        await storage.saveNote({ ...daily, title: "Renamed" });
+        assert((await storage.getOrCreateDailyNote(date)).id === daily.id, "renamed Daily keeps identity");
+        await storage.deleteNote(daily.id);
+        await expectFailure(() => storage.getOrCreateDailyNote(date), /Trash/, "trashed Daily requires explicit restore");
+      }
+
+      async function assertConfirmationGuards(storage, backup) {
+        const preview = async () => ({ expectedMutationId: (await storage.getSnapshot()).mutationId });
+        const stale = /library changed after preview/i;
+        const note = backup.data.notes[0];
+        const revision = backup.data.noteVersions[0].revision;
+        const restore = (options) => storage.restoreNoteVersion(note.id, revision, {
+          ...options, expectedRevision: note.revision,
+        });
+        const original = await preview();
+        const replacement = structuredClone(backup);
+        replacement.data.noteVersions[0].content = "different history";
+        await storage.importBackup(replacement, original);
+        await expectFailure(() => restore(original), stale, "same IDs and revisions cannot bypass the history preview");
+        assert((await storage.getNote(note.id)).revision === note.revision, "stale restore leaves the current note untouched");
+        assert((await restore(await preview())).content === "different history", "a fresh preview restores the reviewed version");
+
+        await storage.deleteNote(note.id);
+        const firstTrash = await preview();
+        const added = await storage.saveNote(baseNote("second note"));
+        await storage.deleteNote(added.id);
+        const latest = await preview();
+        await expectFailure(() => storage.emptyTrash(firstTrash), stale, "empty Trash rejects a changed selection");
+        await expectFailure(() => storage.importBackup(backup, firstTrash), stale, "replace rejects a stale confirmation");
+        await expectFailure(() => storage.resetLibrary(firstTrash), stale, "reset rejects a stale confirmation");
+        await expectFailure(() => storage.mergeBackup(backup, firstTrash), stale, "merge still rejects a stale preview");
+        const after = await storage.getSnapshot({ includeHistory: true });
+        assert(after.mutationId === latest.expectedMutationId && after.notes.length === 2 &&
+          after.notes.every(note => note.deletedAt) && after.noteVersions.length > 0, "rejected operations preserve Trash and history");
+        assert(await storage.emptyTrash(latest) === 2, "a fresh confirmation empties Trash");
+        await storage.importBackup(backup, await preview());
+        assert((await storage.resetLibrary(await preview())).notes === 1, "a fresh confirmation resets the restored library");
+      }
+
+      async function expectFailure(operation, reason, message) {
+        let failure;
+        try { await operation(); } catch (error) { failure = error; }
+        assert(failure && reason.test(failure.message), message);
+      }
+
+      async function assertImageRoundTrip(storage) {
+        const image = (id, color) => ({ id, mimeType: "image/svg+xml",
+          data: btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="${color}"/></svg>`) });
+        const ref = (id) => `![](nook-asset:${id})`;
+        const first = await storage.saveNote(baseNote(ref("old")));
+        const current = await storage.saveNote({ ...first, content: ref("a") });
+        const repair = await storage.buildExport({ noteIds: [current.id] });
+        repair.data.missingAttachments = [];
+        repair.data.attachments = [image("a", "red"), image("old", "green"), image("unused", "gray")];
+        const duplicate = structuredClone(repair);
+        duplicate.data.attachments.push(image("a", "blue"));
+        const before = (await storage.getSnapshot()).mutationId;
+        for (const action of ["inspectBackup", "inspectBackupMerge", "mergeBackup", "importBackup"]) {
+          await expectFailure(() => storage[action](duplicate), /Duplicate Image id/, action + " rejects duplicate image IDs");
+        }
+        assert((await storage.getSnapshot()).mutationId === before && !(await storage.getAttachment("a")),
+          "invalid repair writes nothing");
+        const preview = await storage.inspectBackupMerge(repair);
+        assert(preview.counts.identical === 1 && preview.counts.repairedImages === 2, "preview finds missing current and historical images");
+        assert(!(await storage.getAttachment("a")), "preview writes no image");
+        const result = await storage.mergeBackup(repair, { expectedMutationId: preview.mutationId });
+        assert(result.repairedImages === 2 && await storage.getAttachment("a") && await storage.getAttachment("old"),
+          "identical note merge restores both missing images");
+        assert(!(await storage.getAttachment("unused")) && (await storage.getNote(current.id)).revision === current.revision &&
+          (await storage.listNoteVersions(current.id)).length === 1, "repair preserves revisions and ignores unused images");
+        const repeat = await storage.mergeBackup(repair);
+        assert(repeat.repairedImages === 0 && repeat.identical === 1, "repeated repair is idempotent");
+        const historicalCollision = structuredClone(repair);
+        historicalCollision.data.attachments[1] = image("old", "blue");
+        assert((await storage.inspectBackupMerge(historicalCollision)).rows[0].historyConflict,
+          "different image bytes in history alone conflict after ID remapping");
+        const collision = await storage.buildExport({ noteIds: [current.id] });
+        collision.data.attachments = [image("a", "blue"), image("old", "blue")];
+        const mutation = (await storage.getSnapshot()).mutationId;
+        for (const collection of ["notes", "noteVersions"]) {
+          const large = structuredClone(collision);
+          const item = large.data[collection][0];
+          item.content = item.content.padEnd(storage.MAX_CONTENT_LENGTH, "x");
+          for (const action of ["inspectBackupMerge", "mergeBackup", "importBackup"]) {
+            await expectFailure(() => storage[action](large), /50000/, `${action} rejects oversize ${collection} after remapping`);
+          }
+          assert((await storage.getSnapshot()).mutationId === mutation, "failed remap leaves library unchanged");
+        }
+        await storage.mergeBackup(collision);
+        const merged = await storage.buildExport();
+        assert(merged.data.attachments.length === 4 && merged.data.missingAttachments.length === 0,
+          "valid collisions remap current and historical images without losing originals");
+        const partial = await storage.buildExport({ noteIds: [current.id] });
+        partial.data.attachments = [];
+        partial.data.missingAttachments = ["a", "old", "unused"];
+        assert(storage.inspectBackup(partial).counts.missingImages === 2, "preview counts only referenced missing images");
+        await storage.importBackup(partial);
+        const restored = await storage.buildExport();
+        assert(restored.data.missingAttachments.length === 0 && restored.data.attachments.length === 2 &&
+          restored.data.attachments.every(item => repair.data.attachments.some(original =>
+            original.id === item.id && original.data === item.data)), "Replace keeps matching current and historical bytes");
+      }
+
+      async function assertAttachmentLifecycle(storage) {
+        const gif = new Blob([Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="), c => c.charCodeAt(0))]);
+        const image = await storage.addAttachment(gif);
+        const note = await storage.saveNote(baseNote(`![](nook-asset:${image.id})`));
+        const snapshot = () => storage.getSnapshot({ includeHistory: true, includeAttachments: true });
+        const before = await snapshot();
+        const put = IDBObjectStore.prototype.put;
+        try {
+          IDBObjectStore.prototype.put = function (...args) {
+            if (this.name === "notes" || this.name === "attachments") throw new DOMException("Storage full", "QuotaExceededError");
+            return put.apply(this, args);
+          };
+          await expectFailure(() => storage.saveNote({ ...note, content: "unsaved" }), /Storage full/, "failed note write rejects");
+          await expectFailure(() => storage.addAttachment(gif), /Storage full/, "failed image write rejects");
+        } finally {
+          IDBObjectStore.prototype.put = put;
+        }
+        assert(JSON.stringify(await snapshot()) === JSON.stringify(before), "failed writes roll back history and preserve the saved note and image");
+        await storage.saveNote({ ...note, content: "history only" });
+        const backup = await storage.buildExport({ noteIds: [note.id] });
+        assert(backup.data.attachments.length === 1, "history-only image exports");
+        await storage.importBackup(backup);
+        assert((await storage.mergeBackup(backup)).identical === 1, "replaced history with image deduplicates");
+        // Expire the insertion grace period in this isolated fixture.
+        const db = await requestResult(indexedDB.open(DB_NAME));
+        const tx = db.transaction("attachments", "readwrite");
+        tx.objectStore("attachments").put({ ...before.attachments.find(item => item.id === image.id), protectedUntil: 0 });
+        await transactionDone(tx);
+        db.close();
+        await storage.deleteNote(note.id);
+        assert(!(await storage.inspectUnusedAttachments()).candidates.includes(image.id), "Trash protects historical image");
+        await storage.restoreNote(note.id);
+        assert((await storage.getNoteVersion(note.id, 1)).content === note.content &&
+          (await storage.getAttachment(image.id)).size === gif.size, "restore keeps version and image");
+        await storage.deleteNote(note.id);
+        await storage.permanentlyDeleteNote(note.id);
+        const { candidates } = await storage.inspectUnusedAttachments();
+        assert(candidates.includes(image.id), "unreferenced image becomes removable");
+        const late = await storage.saveNote(baseNote(note.content));
+        await storage.inspectUnusedAttachments({ candidates, remove: true });
+        assert(await storage.getAttachment(image.id), "new note reference after preview prevents cleanup");
+        await storage.deleteNote(late.id);
+        await storage.permanentlyDeleteNote(late.id);
+        const fresh = await storage.inspectUnusedAttachments();
+        await storage.inspectUnusedAttachments({ candidates: fresh.candidates, remove: true });
+        assert(!(await storage.getAttachment(image.id)), "confirmed cleanup removes unused image");
+      }
+
+      async function assertBackupCapacity() {
+        const storage = await freshStorage();
+        const legacy = { interviewQuestions: [], protoblocNotes: Array.from({ length: 5001 }, (_, i) =>
+          ({ question: "Question", answer: "Answer", area: "Area " + i, category: "Category " + i })) };
+        const before = (await storage.getSnapshot()).mutationId;
+        for (const action of ["inspectBackup", "importBackup", "mergeBackup"]) {
+          await expectFailure(() => storage[action](legacy), /10,000 tags/, action + " rejects oversized legacy tags");
+        }
+        assert((await storage.getSnapshot()).mutationId === before, "oversized legacy data leaves the library unchanged");
+        legacy.protoblocNotes.pop();
+        assert(storage.inspectBackup(legacy).counts.tags === 10000, "legacy tag limit is inclusive");
+        const backup = await storage.buildExport();
+        backup.data.notes = Array.from({ length: 9999 }, (_, i) => ({ ...baseNote(), id: `seed-${i}` }));
+        await storage.importBackup(backup);
+        const writes = await Promise.allSettled([storage.saveNote(baseNote()), storage.saveNote(baseNote())]);
+        assert(writes.filter((write) => write.status === "fulfilled").length === 1, "only one concurrent creation fits the last slot");
+        const existing = await storage.getNote("seed-0");
+        await storage.saveNote({ ...existing, content: "edited" });
+        const full = await storage.buildExport();
+        assert(storage.inspectBackup(full).counts.notes === 10000 && full.data.noteVersions.length === 1,
+          "edits and backups work at capacity");
+        await expectFailure(() => storage.saveNote(baseNote()), /10,000/, "manual creation respects restore capacity");
+        const selected = await storage.buildExport({ noteIds: [existing.id] });
+        assert(storage.inspectBackup(selected).counts.notes === 1, "selection remains exportable");
+        const catalog = await storage.buildExport({ noteIds: [] });
+        catalog.data.tags = Array.from({ length: 10000 }, (_, i) => ({ id: `t${i}`, name: `Tag ${i}` }));
+        catalog.data.noteTypes = [catalog.data.noteTypes[0], ...catalog.data.tags.slice(1)];
+        await storage.importBackup(catalog);
+        await expectFailure(() => storage.addType({ name: "Another" }), /10,000/, "manual type limit matches imports");
+        await expectFailure(() => storage.addTag({ name: "Another" }), /10,000/, "manual tag limit matches imports");
+        const reused = await storage.addTag({ name: "Tag 1" }, { reuseExisting: true });
+        assert(reused.id === "t1", "existing tags can still be used at capacity");
+      }
+
+      async function assertBackupFileSize() {
+        const storage = await freshStorage();
+        // JSON escapes each control character as six bytes. Keep the fixture
+        // in a separate scenario because it exercises the real 100 MiB limit.
+        const files = Array.from({ length: 90 }, (_, i) => ({ name: `size-${i}.md`, content: "\u0001".repeat(49000) }));
+        for (let batch = 0; batch < 4; batch += 1) await storage.importMarkdownFiles(files);
+        const noteIds = (await storage.getSnapshot()).notes.map((note) => note.id);
+        await expectFailure(() => storage.buildExport(), /100 MiB/, "full backup counts escaped JSON bytes");
+        await expectFailure(() => storage.buildExportFile({ noteIds }), /100 MiB/, "selection applies the same byte limit");
+        const part = await storage.buildExportFile({ noteIds: noteIds.slice(0, 5) });
+        assert(storage.inspectBackup(JSON.parse(await part.blob.text())).counts.notes === 5, "a smaller selection can be restored");
       }
 
       async function run() {
@@ -260,7 +620,9 @@
         if (scenario === "save") return assertSaveHistoryAndConflict();
         if (scenario === "bytes") return assertHistoryByteCap();
         if (scenario === "backup") return assertBackupCompatibilityAndAtomicity();
-        throw new Error("Use ?scenario=v1, ?scenario=v2, ?scenario=v3, ?scenario=save, ?scenario=bytes, or ?scenario=backup in a fresh tab.");
+        if (scenario === "capacity") return assertBackupCapacity();
+        if (scenario === "file-size") return assertBackupFileSize();
+        throw new Error("Choose v1, v2, v3, save, bytes, backup, capacity, or file-size in a fresh tab.");
       }
 
       run()

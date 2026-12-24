@@ -1379,6 +1379,35 @@
     return svg;
   }
 
+  function createWrapCodeIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.7");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    svg.classList.add("markdown-code-wrap-icon");
+
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M4 6h16M4 12h12.5a3 3 0 0 1 0 6H12m2.5-2.5L12 18l2.5 2.5M4 18h4");
+    svg.append(path);
+
+    return svg;
+  }
+
+  // The application owns the preference; the page attribute carries its state.
+  function syncCodeWrapButton(button) {
+    const isWrapped = document.documentElement?.dataset.codeWrap === "true";
+    button.setAttribute("aria-pressed", String(isWrapped));
+    button.setAttribute("title", isWrapped ? "Turn off word wrap" : "Turn on word wrap");
+  }
+
+  function syncCodeWrapButtons(root) {
+    root.querySelectorAll(".markdown-code-wrap-btn").forEach(syncCodeWrapButton);
+  }
+
   function appendCodeBlock(parent, codeLines, language = "") {
     const pre = createElement("pre", "markdown-code-block");
     const code = createElement("code");
@@ -1389,6 +1418,17 @@
     const langLabel = createElement("span", "markdown-code-lang");
     langLabel.textContent = (normalizedLanguage || "code").toUpperCase();
     header.append(langLabel);
+
+    const wrapBtn = createElement("button", "markdown-code-copy-btn markdown-code-wrap-btn");
+    wrapBtn.type = "button";
+    wrapBtn.setAttribute("aria-label", "Word wrap");
+    wrapBtn.append(createWrapCodeIcon());
+    syncCodeWrapButton(wrapBtn);
+    wrapBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      window.dispatchEvent(new CustomEvent("nook:toggle-code-wrap"));
+    });
+    header.append(wrapBtn);
 
     const copyBtn = createElement("button", "markdown-code-copy-btn");
     copyBtn.type = "button";
@@ -1749,11 +1789,18 @@
     return /^\s{0,3}#{1,6}(?:[ \t]+|$)/.test(line);
   }
 
-  function isSetextHeading(lines, index) {
+  function isBoldLine(line) {
+    return /^\s{0,3}(\*{2,3}|_{2,3})(?:(?!\1).)+\1\s*$/.test(line);
+  }
+
+  function isSetextHeading(lines, index, continuesParagraph = false) {
     const line = lines[index];
     if (!line?.trim() || !lines[index + 1] || !/^\s{0,3}(?:=+|-+)\s*$/.test(lines[index + 1])) return false;
     // Only a paragraph line can be underlined; list items, quotes and rules
     // keep their own block and the underline becomes a separate block.
+    // "---" is also a divider: below a longer paragraph or a bold line it stays
+    // one, so bold text is not restyled as a heading.
+    if (isThematicBreak(lines[index + 1]) && (continuesParagraph || isBoldLine(line))) return false;
     return !getListMarker(line) && !/^\s{0,3}>/.test(line) && !isThematicBreak(line);
   }
 
@@ -1761,6 +1808,7 @@
     return /^\s{0,3}<details(?:\s[^>]*)?>\s*$/i.test(line);
   }
 
+  // Whether a line inside an open paragraph ends it by starting another block.
   function isBlockStart(lines, index) {
     const line = lines[index] || "";
     return Boolean(
@@ -1771,7 +1819,7 @@
         /^\s{0,3}>/.test(line) ||
         getListMarker(line) ||
         /^ {4}/.test(line) ||
-        isSetextHeading(lines, index) ||
+        isSetextHeading(lines, index, true) ||
         parseTableAt(lines, index),
     );
   }
@@ -2366,5 +2414,5 @@
     return { offset: lineStart + position + 1, checked: state[1] !== " " };
   }
 
-  globalThis.NookMarkdown = Object.freeze({ renderInto, toPlainText, locateTaskMarker });
+  globalThis.NookMarkdown = Object.freeze({ renderInto, toPlainText, locateTaskMarker, syncCodeWrapButtons });
 })();

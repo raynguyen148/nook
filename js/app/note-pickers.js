@@ -483,7 +483,11 @@
         selectSecondaryNoteTag(existing.id);
         return;
       }
+      const returnFocus = elements.secondaryTagInputRow.contains(document.activeElement)
+        || elements.secondaryTagSuggestions?.contains(document.activeElement)
+        || document.activeElement === elements.secondaryAddTag;
       const pending = { session, promise: null };
+      let tagCreated = false;
       ui.pendingSecondaryTagCreation = pending;
       elements.secondaryTagInput.disabled = true;
       if (elements.secondaryAddTag) elements.secondaryAddTag.disabled = true;
@@ -499,17 +503,23 @@
           if (elements.secondaryTagInput) elements.secondaryTagInput.value = "";
           renderSecondarySelectedNoteTags();
           setSecondaryTagInputExpanded(false);
+          tagCreated = true;
           onSecondaryNoteInput();
           showToast(`Tag “${tagLabel(tag)}” created.`);
         } catch (error) {
           if (shared.secondaryEditorSession === session) showError(error);
         } finally {
-          if (ui.pendingSecondaryTagCreation === pending) ui.pendingSecondaryTagCreation = null;
-          if (elements.secondaryTagInput) elements.secondaryTagInput.disabled = false;
-          if (elements.secondaryAddTag) elements.secondaryAddTag.disabled = false;
+          if (ui.pendingSecondaryTagCreation === pending) {
+            ui.pendingSecondaryTagCreation = null;
+            elements.secondaryTagInput.disabled = false;
+            if (elements.secondaryAddTag) elements.secondaryAddTag.disabled = false;
+          }
           if (shared.secondaryEditorSession === session && ui.dualPaneOpen) {
             renderSecondarySelectedNoteTags();
             renderSecondaryTagSuggestions();
+            if (tagCreated && returnFocus && document.activeElement === document.body) {
+              elements.secondaryAddTag?.focus({ preventScroll: true });
+            }
           }
         }
       })();

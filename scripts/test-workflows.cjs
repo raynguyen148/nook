@@ -11,6 +11,126 @@ const root = path.resolve(__dirname, "..");
 const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png" };
 
+async function checkConfirmationRaces(browser, origin, observe) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  try {
+    const writer = await context.newPage();
+    const reviewer = await context.newPage();
+    for (const tab of [writer, reviewer]) {
+      observe(tab);
+      await tab.goto(origin);
+      await tab.waitForSelector('.app-shell[aria-busy="false"]');
+    }
+    const id = await writer.evaluate(async () => {
+      const s = PersonalNotesStorage;
+      const note = { title: "First", content: "initial", typeId: s.FALLBACK_TYPE_ID, tagIds: [] };
+      const first = await s.saveNote(note);
+      await s.saveNote({ ...note, title: "Second" });
+      return first.id;
+    });
+    await reviewer.reload();
+    await reviewer.waitForSelector('.app-shell[aria-busy="false"]');
+    await reviewer.locator("#select-notes-btn").click();
+    await reviewer.locator("#bulk-select-results-btn").click();
+    await reviewer.locator("#bulk-trash-btn").click();
+    await reviewer.waitForSelector("#confirmation-dialog[open]");
+    const afterTrash = await writer.evaluate(async (id) => {
+      await PersonalNotesStorage.deleteNote(id);
+      return (await PersonalNotesStorage.getSnapshot()).mutationId;
+    }, id);
+    await reviewer.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await reviewer.waitForFunction(() => document.querySelector("#bulk-selection-count").textContent === "1 selected");
+    await reviewer.locator("#confirm-action-btn").click();
+    await reviewer.waitForFunction(() => /selected note changed/i.test(document.querySelector("#toast-message").textContent));
+    const snapshot = () => writer.evaluate(() => PersonalNotesStorage.getSnapshot({ includeHistory: true }));
+    assert.equal((await snapshot()).mutationId, afterTrash);
+
+    await reviewer.locator("#bulk-clear-btn").click();
+    await reviewer.locator("#trash-space").click();
+    await reviewer.locator('[aria-label="Actions for First"]:visible').click();
+    await reviewer.locator('[aria-label="Delete First permanently"]:visible').click();
+    await reviewer.waitForSelector("#confirmation-dialog[open]");
+    await writer.evaluate(async (id) => {
+      const s = PersonalNotesStorage;
+      await s.restoreNote(id);
+      await s.saveNote({ ...await s.getNote(id), title: "Revised" });
+      await s.deleteNote(id);
+    }, id);
+    const before = await snapshot();
+    await reviewer.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await reviewer.waitForSelector('[aria-label="Actions for Revised"]', { state: "attached" });
+    await reviewer.locator("#confirm-action-btn").click();
+    await reviewer.waitForFunction(() => /library changed after preview/i.test(document.querySelector("#toast-message").textContent));
+    assert.deepEqual(await snapshot(), before);
+
+    await reviewer.locator("#organize-btn").click();
+    await reviewer.locator("#data-tab").click();
+    await reviewer.locator("#delete-library-btn").click();
+    await reviewer.locator("#delete-library-confirmation-input").fill("DELETE");
+    await writer.locator("#new-note-btn").click();
+    await writer.locator("#note-content").fill("Draft after reset preview");
+    const draftKey = await writer.evaluate(() => Object.keys(localStorage).find(key =>
+      key.startsWith("nook:editor-draft:v2:") && JSON.parse(localStorage.getItem(key)).draft.content === "Draft after reset preview"));
+    assert.ok(draftKey);
+    await reviewer.locator("#confirm-delete-library-btn").click();
+    await reviewer.waitForFunction(() => /recovery drafts changed/i.test(document.querySelector("#toast-message").textContent));
+    assert.deepEqual(await snapshot(), before);
+    assert.equal(await reviewer.evaluate(key => Boolean(localStorage.getItem(key)), draftKey), true);
+    await reviewer.locator("#cancel-delete-library-btn").click();
+  } finally {
+    await context.close();
+  }
+}
+
+async function checkOwnAutosave(browser, origin, observe) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  try {
+    const page = await context.newPage();
+    observe(page);
+    await page.goto(origin);
+    await page.waitForSelector('.app-shell[aria-busy="false"]');
+    const id = await page.evaluate(async () => {
+      const s = PersonalNotesStorage;
+      const first = await s.saveNote({ title: "Own autosave", content: "original", typeId: s.FALLBACK_TYPE_ID, tagIds: [] });
+      await s.saveNote({ ...first, content: "current" });
+      return first.id;
+    });
+    await page.reload();
+    await page.waitForSelector('.app-shell[aria-busy="false"]');
+    const read = () => page.evaluate((id) => PersonalNotesStorage.getNote(id), id);
+    const edit = async (content) => {
+      await page.getByRole("button", { name: "Open note: Own autosave", exact: true }).click();
+      await page.locator('[data-note-editor-mode="edit"]').click();
+      await page.locator("#note-content").fill(content);
+    };
+
+    // Version history opened before the autosave of the latest typing lands.
+    await edit("mistake");
+    await page.locator("#note-history-btn").click();
+    await page.locator("#history-list [role=option]").first().waitFor();
+    await page.waitForFunction(() => document.querySelector("#note-save-status").classList.contains("is-saved"));
+    assert.equal((await read()).content, "mistake");
+    await page.locator("#history-restore-btn").click();
+    await page.locator("#confirm-action-btn").click();
+    await page.locator("#history-dialog").waitFor({ state: "hidden" });
+    assert.equal((await read()).content, "original");
+
+    // Trash asks to discard edits for longer than the autosave delay.
+    await page.locator("#note-content").fill("discarded");
+    await page.locator("#delete-note-btn").click();
+    await page.waitForSelector("#confirmation-dialog[open]");
+    await page.waitForTimeout(2000);
+    assert.equal((await read()).content, "original", "Autosave must not store edits the question is about to discard");
+    await page.locator("#confirm-action-btn").click();
+    await page.locator("#note-dialog").waitFor({ state: "hidden" });
+    const trashed = await read();
+    assert.ok(trashed.deletedAt);
+    assert.equal(trashed.content, "original");
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   const server = http.createServer(async (request, response) => {
     try {
@@ -29,7 +149,7 @@ async function main() {
   const errors = [];
   const passed = [];
   try {
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, channel: process.env.NOOK_BROWSER_CHANNEL || undefined });
     const origin = `http://127.0.0.1:${server.address().port}`;
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
     const page = await context.newPage();
@@ -374,6 +494,38 @@ async function main() {
     await peer.close();
     passed.push("Two-tab conflict survives reload/recovery and requires Keep mine before overwrite");
 
+    // A forced responsive close cannot rely on localStorage accepting the draft.
+    const quotaPage = await context.newPage();
+    observe(quotaPage);
+    await quotaPage.goto(origin);
+    await ready(quotaPage);
+    await quotaPage.getByRole("button", { name: "Open note: Recovery primary", exact: true }).click();
+    await quotaPage.locator("#toggle-dual-pane-btn").click();
+    await quotaPage.locator("#secondary-notes-list").getByRole("button", { name: "Open note: Conflict recovery", exact: true }).click();
+    await quotaPage.locator('[data-secondary-editor-mode="edit"]').click();
+    await quotaPage.evaluate(() => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.startsWith("nook:editor-draft:v2:")) throw new DOMException("Full", "QuotaExceededError");
+        return setItem.call(this, key, value);
+      };
+    });
+    await quotaPage.locator("#secondary-note-title-input").fill("");
+    await quotaPage.locator("#secondary-note-content-editor").fill("Temporary side draft");
+    await quotaPage.setViewportSize({ width: 850, height: 900 });
+    await quotaPage.locator("#note-secondary-surface").waitFor({ state: "hidden" });
+    await quotaPage.getByRole("button", { name: "Review draft", exact: true }).click();
+    const temporary = quotaPage.locator("#recovery-list .workflow-row").filter({ hasText: "Temporary side draft" });
+    assert.match(await temporary.innerText(), /Temporary copy/);
+    await temporary.getByRole("button", { name: "Recover draft", exact: true }).click();
+    await quotaPage.waitForFunction(() => document.querySelector("#note-content").value === "Temporary side draft");
+    await quotaPage.locator("#note-title").fill("Conflict recovery");
+    await quotaPage.locator("#note-form").evaluate((form) => form.requestSubmit());
+    await quotaPage.locator("#note-dialog").waitFor({ state: "hidden" });
+    assert.equal(await quotaPage.evaluate(async (id) => (await PersonalNotesStorage.getNote(id)).content, recoveryNotes[2].id), "Temporary side draft");
+    await quotaPage.close();
+    passed.push("Temporary Side note survives resize with both browser storage writes blocked");
+
     // Preview widths and theme surfaces use synthetic content only.
     for (const width of [320, 375, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 900 });
@@ -414,6 +566,11 @@ async function main() {
     assert.equal((await filePage.evaluate(() => PersonalNotesStorage.getSnapshot())).notes.length, 1);
     await fileContext.close();
     passed.push("Static file mode starts and creates Daily notes without a server");
+    await checkConfirmationRaces(browser, origin, observe);
+    passed.push("Two-tab refresh cannot shrink a pending batch or delete a re-trashed revision");
+    passed.push("Delete all preserves a draft created in another tab after confirmation opened");
+    await checkOwnAutosave(browser, origin, observe);
+    passed.push("This tab's own autosave does not reject a version Restore or a confirmed Trash action");
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ passed: passed.length, checks: passed, consoleErrors: errors }, null, 2));
   } finally {

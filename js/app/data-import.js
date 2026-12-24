@@ -2,7 +2,6 @@ globalThis[Symbol.for("nook.app.modules")].register("data-import", (app) => {
   "use strict";
 
   const { api, storage, elements, library, ui } = app;
-  const MAX_BACKUP_BYTES = 100 * 1024 * 1024;
   const MAX_MARKDOWN_BYTES = 200000;
   const MAX_MARKDOWN_BATCH_BYTES = 10 * 1024 * 1024;
   let pendingImport = null;
@@ -19,7 +18,10 @@ globalThis[Symbol.for("nook.app.modules")].register("data-import", (app) => {
   function showImportRows(rows) {
     const labels = { add: "Add", copy: "Import a copy · keep local", skip: "Skip · keep local", identical: "Already present · skip" };
     const fragment = document.createDocumentFragment();
-    rows.slice(0, 100).forEach((row) => fragment.append(api.workflowRow(row.title, labels[row.status] || "Add as a new note", row.content ?? null)));
+    rows.slice(0, 100).forEach((row) => {
+      const label = labels[row.status] || "Add as a new note";
+      fragment.append(api.workflowRow(row.title, row.historyConflict ? `History differs · ${label}` : label, row.content ?? null));
+    });
     if (rows.length > 100) fragment.append(api.createElement("p", { className: "field-help", text: `Showing 100 of ${rows.length} notes. The totals above cover the full import.` }));
     elements.importPreviewList.replaceChildren(fragment);
   }
@@ -50,8 +52,10 @@ globalThis[Symbol.for("nook.app.modules")].register("data-import", (app) => {
       if (pendingImport !== pending || sequence !== previewSequence) return;
       pending.preview = preview;
       pending.conflictPolicy = elements.importConflicts.value;
-      const { added, copied, skipped, identical } = preview.counts;
-      elements.importResultSummary.textContent = `${added} new · ${copied} conflicting copies · ${skipped} conflicts skipped · ${identical} already present. Existing notes are kept.`;
+      const { added, copied, skipped, identical, repairedImages, historyConflicts } = preview.counts;
+      const history = historyConflicts ? ` ${api.pluralize(historyConflicts, "conflict")} in saved history only.` : "";
+      const repair = repairedImages ? ` Missing images to restore: ${repairedImages}.` : "";
+      elements.importResultSummary.textContent = `${added} new · ${copied} conflicting copies · ${skipped} conflicts skipped · ${identical} already present.${history} Existing notes are kept.${repair}`;
       elements.confirmImport.textContent = "Add to library";
       showImportRows(preview.rows);
       elements.confirmImport.disabled = false;
@@ -66,11 +70,16 @@ globalThis[Symbol.for("nook.app.modules")].register("data-import", (app) => {
     const file = elements.importInput.files?.[0];
     if (!file || busy || elements.importDialog.open) return;
     try {
-      if (file.size > MAX_BACKUP_BYTES) throw new Error("Choose a backup smaller than 100 MB.");
+      if (file.size > storage.MAX_BACKUP_BYTES) throw new Error("Choose a backup of 100 MiB or less.");
       const value = JSON.parse(await file.text());
       const inspection = storage.inspectBackup(value);
-      pendingImport = { kind: "backup", value, preview: null };
+      const missing = inspection.counts.missingImages;
+      const warning = missing
+        ? ` This file lacks ${api.pluralize(missing, "referenced image")}. Replace keeps local images with matching IDs. Check them afterward because their contents cannot be compared.`
+        : "";
+      pendingImport = { kind: "backup", value, preview: null, mutationId: library.mutationId, warning };
       elements.importSummary.textContent = `${file.name} · ${inspection.counts.notes} notes · ${inspection.counts.types} types · ${inspection.counts.tags} tags · ${inspection.counts.noteVersions} saved versions · ${inspection.counts.attachments} images. Choose how to import.`;
+      elements.importSummary.textContent += warning;
       elements.importMode.value = "merge";
       elements.importConflicts.value = "copy";
       elements.importBackupOptions.classList.remove("is-hidden");
@@ -106,7 +115,7 @@ globalThis[Symbol.for("nook.app.modules")].register("data-import", (app) => {
     if (pending.kind === "backup" && elements.importMode.value === "replace") {
       if (api.hasUnsavedNoteChanges() || api.hasUnsavedSecondaryChanges?.()) throw new Error("Save or close unfinished editor drafts before replacing the library.");
       const confirmed = await api.requestConfirmation({ title: "Replace the entire library?",
-        description: "This replaces every saved note, image, type, tag, Trash entry, and history version. Export your current library first. Recovery drafts and images protected for recovery or recent insertions stay in this browser.",
+        description: "This replaces your notes, images, types, tags, Trash, and history. Export your current library first. Recovery drafts and images protected for recovery or recent insertions stay in this browser." + pending.warning,
         confirmLabel: "Replace library", cancelLabel: "Keep library" });
       if (!confirmed) return;
       if (api.hasUnsavedNoteChanges() || api.hasUnsavedSecondaryChanges?.()) throw new Error("An editor changed while confirming. Save or close it before replacing the library.");
@@ -118,7 +127,7 @@ globalThis[Symbol.for("nook.app.modules")].register("data-import", (app) => {
         const notes = await storage.importMarkdownFiles(pending.sources, { typeId: elements.importMarkdownType.value });
         message = `Added ${notes.length} Markdown notes.`;
       } else if (elements.importMode.value === "replace") {
-        await storage.importBackup(pending.value);
+        await storage.importBackup(pending.value, { expectedMutationId: pending.mutationId });
         api.resetRegularFilters();
         ui.trashOnly = false;
         ui.query = "";
@@ -129,6 +138,7 @@ globalThis[Symbol.for("nook.app.modules")].register("data-import", (app) => {
         if (!pending.preview) throw new Error("Inspect the backup again before importing.");
         const counts = await storage.mergeBackup(pending.value, { conflictPolicy: pending.conflictPolicy, expectedMutationId: pending.preview.mutationId });
         message = `Added ${counts.added + counts.copied} notes. Kept all existing notes.`;
+        if (counts.repairedImages) message += ` Restored ${api.pluralize(counts.repairedImages, "missing image")}.`;
       }
       api.resetToFirstPage();
       await api.refreshLibrary({ broadcast: true });

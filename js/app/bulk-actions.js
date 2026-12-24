@@ -14,7 +14,7 @@ globalThis[Symbol.for("nook.app.modules")].register("bulk-actions", (app) => {
 
   function captureSelection(note) {
     return { id: note.id, expectedRevision: note.revision,
-      expectedSnapshot: { title: note.title, content: note.content, typeId: note.typeId, tagIds: [...note.tagIds] } };
+      expectedSnapshot: { ...note, tagIds: [...note.tagIds] } };
   }
 
   function areAllResultsSelected(notes) {
@@ -101,13 +101,13 @@ globalThis[Symbol.for("nook.app.modules")].register("bulk-actions", (app) => {
     actions.prepend(label);
   }
 
-  async function mutateSelected(changes) {
-    if (busy || !selected.size || !isBulkSelectionAvailable()) return;
+  async function mutateSelected(selection, changes) {
+    if (busy || !selection.length || !isBulkSelectionAvailable()) return;
     busy = true;
     syncBulkSelection();
     try {
       if (api.hasUnsavedNoteChanges() || api.hasUnsavedSecondaryChanges?.()) throw new Error("Save or close editor drafts before changing selected notes.");
-      const result = await storage.updateNotesBatch([...selected.values()], changes);
+      const result = await storage.updateNotesBatch(selection, changes);
       selected.clear();
       await api.refreshLibrary({ broadcast: true });
       api.showToast(`Updated ${result.changed} ${result.changed === 1 ? "note" : "notes"}.`);
@@ -120,21 +120,26 @@ globalThis[Symbol.for("nook.app.modules")].register("bulk-actions", (app) => {
 
   async function trashOrRestoreSelected() {
     if (busy || !selected.size || !isBulkSelectionAvailable()) return;
+    const selection = [...selected.values()];
     const action = ui.trashOnly ? "restore" : "trash";
     const confirmed = await api.requestConfirmation({
       title: action === "restore" ? "Restore selected notes?" : "Move selected notes to Trash?",
-      description: `${selected.size} selected notes will be ${action === "restore" ? "returned to the library" : "moved to Trash and can be restored later"}.`,
+      description: `${selection.length} selected notes will be ${action === "restore" ? "returned to the library" : "moved to Trash and can be restored later"}.`,
       confirmLabel: action === "restore" ? "Restore notes" : "Move to Trash", cancelLabel: "Keep selection",
       tone: action === "restore" ? "primary" : "danger",
     });
-    if (confirmed) await mutateSelected({ action });
+    if (confirmed) await mutateSelected(selection, { action });
   }
 
   async function exportSelected() {
     if (!selected.size || busy || !isBulkSelectionAvailable()) return;
-    const backup = await storage.buildExport({ noteIds: [...selected.keys()] });
-    api.downloadExport(backup, { selection: true });
-    api.showToast(`Download requested for ${backup.data.notes.length} selected notes, including history.`);
+    const { backup, blob } = await storage.buildExportFile({ selection: [...selected.values()] });
+    api.downloadExport(blob, { selection: true });
+    if (backup.data.missingAttachments.length) {
+      api.showToast("Download requested with missing images. Only their Markdown references are included.", "error");
+    } else {
+      api.showToast(`Download requested for ${backup.data.notes.length} selected notes, including history.`);
+    }
   }
 
   function bindBulkEvents() {

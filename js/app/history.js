@@ -238,7 +238,18 @@ globalThis[Symbol.for("nook.app.modules")].register("history", (app) => {
       if (!confirmed || !isCurrentHistorySession(session)) return;
       operation.writing = true;
       syncHistoryRestoreControl();
-      await storage.restoreNoteVersion(current.id, version.revision, { expectedRevision: current.revision });
+      // This tab's own autosave may have advanced the library since the dialog
+      // opened, so check the reviewed version itself. The token read first
+      // rejects any change made after this check.
+      const expectedMutationId = library.mutationId;
+      const stored = await storage.getNoteVersion(current.id, version.revision);
+      if (JSON.stringify(stored) !== JSON.stringify(version)) {
+        throw new Error("This earlier version changed. Close Version history and open it again to review the latest data.");
+      }
+      await storage.restoreNoteVersion(current.id, version.revision, {
+        expectedRevision: current.revision,
+        expectedMutationId,
+      });
       await refreshLibrary({ broadcast: true });
       if (!isCurrentHistorySession(session)) return;
       closeNoteHistory();
